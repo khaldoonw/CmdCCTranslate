@@ -1,123 +1,72 @@
 import AppKit
+import ServiceManagement
 
-// MARK: - Translation (free, no API key)
-
-enum Translator {
-    struct Result { let text: String; let sourceLang: String }
-
-    static func translate(_ input: String, to target: String) async throws -> Result {
-        var comps = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
-        comps.queryItems = [
-            URLQueryItem(name: "client", value: "gtx"),
-            URLQueryItem(name: "sl", value: "auto"),
-            URLQueryItem(name: "tl", value: target),
-            URLQueryItem(name: "dt", value: "t"),
-            URLQueryItem(name: "q", value: String(input.prefix(1500)))
-        ]
-        let (data, _) = try await URLSession.shared.data(from: comps.url!)
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [Any],
-              let sentences = json.first as? [Any] else {
-            throw URLError(.cannotParseResponse)
-        }
-        let out = sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
-        let src = json.count > 2 ? (json[2] as? String ?? "") : ""
-        return Result(text: out, sourceLang: src)
-    }
+/// Wraps an action so it can be attached to a menu item.
+final class Choice: NSObject {
+    let apply: () -> Void
+    init(_ apply: @escaping () -> Void) { self.apply = apply }
 }
-
-// MARK: - Popup
-
-final class PopupController {
-    private var panel: NSPanel?
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
-
-    func show(_ text: String, near point: NSPoint) {
-        close()
-
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 14)
-        label.isSelectable = true
-        label.preferredMaxLayoutWidth = 360
-        label.alignment = text.unicodeScalars.contains(where: { (0x0600...0x06FF).contains($0.value) }) ? .right : .left
-        let pad: CGFloat = 12
-        let size = label.fittingSize
-        label.frame = NSRect(x: pad, y: pad, width: size.width, height: size.height)
-
-        let content = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: size.width + pad * 2, height: size.height + pad * 2))
-        content.material = .popover
-        content.state = .active
-        content.wantsLayer = true
-        content.layer?.cornerRadius = 10
-        content.layer?.masksToBounds = true
-        content.addSubview(label)
-
-        let p = NSPanel(contentRect: content.frame,
-                        styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
-        p.contentView = content
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        p.level = .floating
-
-        var origin = NSPoint(x: point.x + 8, y: point.y - content.frame.height - 16)
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main {
-            let v = screen.visibleFrame
-            origin.x = min(max(origin.x, v.minX + 4), v.maxX - content.frame.width - 4)
-            origin.y = min(max(origin.y, v.minY + 4), v.maxY - content.frame.height - 4)
-        }
-        p.setFrameOrigin(origin)
-        p.orderFrontRegardless()
-        panel = p
-
-        // Dismiss on any click elsewhere or Escape
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] _ in
-            self?.close()
-        }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] e in
-            if e.keyCode == 53 { self?.close() }
-            return e
-        }
-    }
-
-    func close() {
-        panel?.orderOut(nil)
-        panel = nil
-        if let g = globalMonitor { NSEvent.removeMonitor(g); globalMonitor = nil }
-        if let l = localMonitor { NSEvent.removeMonitor(l); localMonitor = nil }
-    }
-}
-
-// MARK: - App
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let languages: [(name: String, code: String)] = [
-        ("Arabic", "ar"), ("English", "en"), ("German", "de"), ("French", "fr"),
-        ("Spanish", "es"), ("Turkish", "tr"), ("Persian", "fa"), ("Kurdish (Kurmanji)", "ku")
-    ]
     private var statusItem: NSStatusItem!
     private let popup = PopupController()
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount = NSPasteboard.general.changeCount
     private var lastCopyTime: Date?
     private var timer: Timer?
+    private var settingsController: SettingsWindowController?
 
-    private var targetLang: String {
-        get { UserDefaults.standard.string(forKey: "targetLang") ?? "ar" }
-        set { UserDefaults.standard.set(newValue, forKey: "targetLang") }
-    }
+    // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "🌐"
+        if let img = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Translate") {
+            img.isTemplate = true
+            statusItem.button?.image = img
+        } else {
+            statusItem.button?.title = "🌐"
+        }
         rebuildMenu()
 
-        // Cmd+C twice = the clipboard changes twice within 0.6s.
+        popup.onCopied = { [weak self] in self?.resetDetection() }
+        lastChangeCount = pasteboard.changeCount
+
+        // Cmd+C twice = the clipboard changes twice within a short time.
         // Watching the clipboard needs no Accessibility / Input Monitoring permission.
         timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             self?.tick()
         }
+    }
+
+    /// Accessory apps have no menu bar of their own; without an Edit menu, Cmd+V/Cmd+C don't work in text fields.
+    private func installMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "Quit CmdCC Translate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appItem.submenu = appMenu
+
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = edit
+
+        NSApp.mainMenu = main
+    }
+
+    // MARK: Double-copy detection
+
+    private func resetDetection() {
+        lastChangeCount = pasteboard.changeCount
+        lastCopyTime = nil
     }
 
     private func tick() {
@@ -125,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard c != lastChangeCount else { return }
         lastChangeCount = c
         let now = Date()
-        if let t = lastCopyTime, now.timeIntervalSince(t) < 0.6 {
+        if let t = lastCopyTime, now.timeIntervalSince(t) < Settings.copyWindow {
             lastCopyTime = nil
             translateClipboard()
         } else {
@@ -133,44 +82,143 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: Translation
+
     private func translateClipboard() {
-        guard let text = pasteboard.string(forType: .string)?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        guard let text = pasteboard.string(forType: .string)?.trimmed, !text.isEmpty else { return }
         let point = NSEvent.mouseLocation
-        let target = targetLang
-        popup.show("…", near: point)
+        popup.showLoading(near: point)
         Task { @MainActor in
             do {
-                let r = try await Translator.translate(text, to: target)
-                self.popup.show(r.text, near: point)
+                let r = try await Translator.translate(text)
+                self.present(r, near: point)
+                if Settings.saveHistory {
+                    History.add(HistoryItem(source: text, translation: r.text,
+                                            from: r.sourceName, to: r.targetName, date: Date()))
+                    self.rebuildMenu()
+                }
             } catch {
-                self.popup.show("Translation failed: \(error.localizedDescription)", near: point)
+                self.popup.show(header: "Error", text: error.localizedDescription, speech: nil, near: point)
             }
         }
     }
 
-    private func rebuildMenu() {
-        let menu = NSMenu()
-        let header = NSMenuItem(title: "Translate to:", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        for lang in languages {
-            let item = NSMenuItem(title: lang.name, action: #selector(selectLanguage(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = lang.code
-            item.state = lang.code == targetLang ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
+    private func present(_ r: TranslationResult, near point: NSPoint) {
+        let header = r.sourceName.isEmpty ? "→ \(r.targetName)" : "\(r.sourceName) → \(r.targetName)"
+        popup.show(header: header, text: r.text, speech: Languages.speech(for: r.targetCode), near: point)
     }
 
-    @objc private func selectLanguage(_ sender: NSMenuItem) {
-        if let code = sender.representedObject as? String {
-            targetLang = code
-            rebuildMenu()
+    // MARK: Menu
+
+    private func item(_ title: String, checked: Bool = false, apply: @escaping () -> Void) -> NSMenuItem {
+        let it = NSMenuItem(title: title, action: #selector(runChoice(_:)), keyEquivalent: "")
+        it.target = self
+        it.representedObject = Choice(apply)
+        it.state = checked ? .on : .off
+        return it
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let m = NSMenu(title: title)
+        for i in items { m.addItem(i) }
+        parent.submenu = m
+        return parent
+    }
+
+    @objc private func runChoice(_ sender: NSMenuItem) {
+        (sender.representedObject as? Choice)?.apply()
+        rebuildMenu()
+    }
+
+    private func rebuildMenu() {
+        let menu = NSMenu()
+
+        // Target language
+        menu.addItem(submenu("Translate to", Languages.all.map { l in
+            item(l.name, checked: l.code == Settings.targetLang) { Settings.targetLang = l.code }
+        }))
+
+        // Source language
+        var fromItems = [item("Auto-detect", checked: Settings.sourceLang == "auto") { Settings.sourceLang = "auto" }]
+        fromItems += Languages.all.map { l in
+            item(l.name, checked: l.code == Settings.sourceLang) { Settings.sourceLang = l.code }
         }
+        menu.addItem(submenu("Translate from", fromItems))
+
+        // Fallback language
+        menu.addItem(submenu("If text is already in target, translate to", Languages.all.map { l in
+            item(l.name, checked: l.code == Settings.fallbackLang) { Settings.fallbackLang = l.code }
+        }))
+
+        // Engine
+        menu.addItem(submenu("Engine", Engine.allCases.map { e in
+            item(e.title, checked: e == Settings.engine) { Settings.engine = e }
+        }))
+
+        // Double-copy speed
+        let speeds: [(String, Double)] = [("Fast (0.4 s)", 0.4), ("Normal (0.6 s)", 0.6), ("Slow (0.9 s)", 0.9)]
+        menu.addItem(submenu("Double-copy speed", speeds.map { s in
+            item(s.0, checked: abs(Settings.copyWindow - s.1) < 0.01) { Settings.copyWindow = s.1 }
+        }))
+
+        menu.addItem(.separator())
+
+        // History
+        var historyItems: [NSMenuItem] = []
+        let history = History.load()
+        if history.isEmpty {
+            let empty = NSMenuItem(title: "No history yet", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            historyItems.append(empty)
+        } else {
+            for h in history {
+                let oneLine = h.translation.replacingOccurrences(of: "\n", with: " ")
+                let title = String(oneLine.prefix(45))
+                let it = item(title) { [weak self] in
+                    guard let self = self else { return }
+                    let code = Languages.code(forName: h.to) ?? Settings.targetLang
+                    let r = TranslationResult(text: h.translation, sourceName: h.from, targetName: h.to, targetCode: code)
+                    self.present(r, near: NSEvent.mouseLocation)
+                }
+                it.toolTip = h.source
+                historyItems.append(it)
+            }
+        }
+        historyItems.append(.separator())
+        historyItems.append(item("Save history", checked: Settings.saveHistory) {
+            Settings.saveHistory.toggle()
+        })
+        historyItems.append(item("Clear history") { History.clear() })
+        menu.addItem(submenu("History", historyItems))
+
+        menu.addItem(.separator())
+
+        menu.addItem(item("Launch at login", checked: SMAppService.mainApp.status == .enabled) { [weak self] in
+            do {
+                if SMAppService.mainApp.status == .enabled {
+                    try SMAppService.mainApp.unregister()
+                } else {
+                    try SMAppService.mainApp.register()
+                }
+            } catch {
+                self?.popup.show(header: "Launch at login", text: error.localizedDescription,
+                                 speech: nil, near: NSEvent.mouseLocation)
+            }
+        })
+
+        let settingsItem = item("Settings…") { [weak self] in
+            guard let self = self else { return }
+            if self.settingsController == nil { self.settingsController = SettingsWindowController() }
+            self.settingsController?.present()
+        }
+        settingsItem.keyEquivalent = ","
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        statusItem.menu = menu
     }
 }
 
