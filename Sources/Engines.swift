@@ -55,7 +55,7 @@ enum Translator {
             return [try await translate(input)]
         }
         async let first = translate(input, targetOverride: target)
-        async let other = translate(input, targetOverride: second)
+        async let other = translate(input, targetOverride: second, withAlternatives: false)
         let a = try await first
         let b = try await other
         let all = [a, b]
@@ -67,8 +67,9 @@ enum Translator {
 
     /// Translates and, for short inputs, adds alternative translations (a failure there is ignored).
     /// Results are kept in a memory cache, so the same text is shown instantly the next time.
-    static func translate(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
-        let wantsAlternatives = Settings.showAlternatives && Alternatives.isShort(input)
+    static func translate(_ input: String, targetOverride: String? = nil,
+                          withAlternatives: Bool = true) async throws -> TranslationResult {
+        let wantsAlternatives = withAlternatives && Settings.showAlternatives && Alternatives.isShort(input)
         let key = [
             "\(Settings.engine)",
             targetOverride ?? "main:\(Settings.targetLang)",
@@ -124,7 +125,13 @@ enum Translator {
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             let body = String(data: data, encoding: .utf8) ?? ""
-            throw EngineError(message: "HTTP \(http.statusCode): \(String(body.prefix(200)))")
+            if http.statusCode == 429 {
+                throw EngineError(message: "The translation service is limiting requests right now (HTTP 429). Wait a few minutes, or choose another engine (DeepL, OpenAI or Claude) in the menu.")
+            }
+            // Never show a whole web page as an error message.
+            let isHTML = body.lowercased().contains("<html")
+            let detail = isHTML ? "" : ": \(String(body.prefix(200)))"
+            throw EngineError(message: "HTTP \(http.statusCode)\(detail)")
         }
         return data
     }
