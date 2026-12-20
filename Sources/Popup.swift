@@ -72,8 +72,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
     private func makeButton(_ title: String, _ action: Selector) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
         b.bezelStyle = .rounded
-        b.controlSize = .small
-        b.font = NSFont.systemFont(ofSize: 11)
+        let size = Settings.fontSize
+        b.controlSize = size / 14 > 1.25 ? .regular : .small
+        b.font = NSFont.systemFont(ofSize: max(11, size * 0.75))
         b.sizeToFit()
         return b
     }
@@ -95,8 +96,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         originalText = original
         originalSpeechLang = originalSpeech
 
-        let pad: CGFloat = 12
-        let maxW: CGFloat = 380
+        let fontSize = Settings.fontSize
+        let scale = fontSize / 14
+        let smallFont = NSFont.systemFont(ofSize: max(11, fontSize * 0.75))
+        let controlSize: NSControl.ControlSize = scale > 1.25 ? .regular : .small
+        let pad: CGFloat = 14
+        let maxW: CGFloat = 380 * scale
 
         // 1) Build the views of every section.
         var parts: [Parts] = []
@@ -106,7 +111,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
             para.alignment = isRTL ? .right : .left
             para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
             let attr = NSAttributedString(string: sec.text, attributes: [
-                .font: NSFont.systemFont(ofSize: 14),
+                .font: NSFont.systemFont(ofSize: fontSize),
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: para
             ])
@@ -119,17 +124,17 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
 
             if !sec.header.isEmpty {
                 let l = NSTextField(labelWithString: sec.header)
-                l.font = NSFont.systemFont(ofSize: 11)
+                l.font = smallFont
                 l.textColor = NSColor.secondaryLabelColor
                 l.sizeToFit()
                 part.header = l
             }
 
             if controls && !sec.targetCode.isEmpty {
-                let pb = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 130, height: 22), pullsDown: false)
+                let pb = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 150 * scale, height: round(22 * scale)), pullsDown: false)
                 pb.addItems(withTitles: Languages.all.map { $0.name })
-                pb.controlSize = .small
-                pb.font = NSFont.systemFont(ofSize: 11)
+                pb.controlSize = controlSize
+                pb.font = smallFont
                 let base = Languages.baseCode(sec.targetCode)
                 if let idx = Languages.all.firstIndex(where: { $0.code == base }) { pb.selectItem(at: idx) }
                 pb.tag = i
@@ -159,11 +164,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
             originalButton = o
         }
 
+        let btnH = max(22, parts.first?.copy?.frame.height ?? 0, origBtn?.frame.height ?? 0)
+
         // 2) Width of the content.
-        var innerW: CGFloat = 160
+        var innerW: CGFloat = 160 * scale
         for p in parts {
             let buttonsW = (p.copy?.frame.width ?? 0) + (p.speak != nil ? 6 + (p.speak?.frame.width ?? 0) : 0)
-            let topW = (p.header?.frame.width ?? 0) + (p.popup != nil ? 138 : 0)
+            let topW = (p.header?.frame.width ?? 0) + (p.popup.map { $0.frame.width + 8 } ?? 0)
             innerW = max(innerW, p.textW, buttonsW, topW)
         }
         innerW = max(innerW, origBtn?.frame.width ?? 0)
@@ -180,7 +187,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         if let o = origBtn {
             o.frame.origin = NSPoint(x: pad, y: cursor)
             content.addSubview(o)
-            cursor += 22 + 10
+            cursor += btnH + 10
         }
 
         for (i, p) in parts.enumerated().reversed() {
@@ -189,7 +196,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
                 s.frame.origin = NSPoint(x: pad + c.frame.width + 6, y: cursor)
                 content.addSubview(c)
                 content.addSubview(s)
-                cursor += 22 + 8
+                cursor += btnH + 8
             }
 
             let textLabel = NSTextField(wrappingLabelWithString: newSections[i].text)
@@ -202,7 +209,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
             cursor += p.textH
 
             if p.header != nil || p.popup != nil {
-                let rowH = max(p.header?.frame.height ?? 0, p.popup != nil ? 22 : 0)
+                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0)
                 let base = cursor + 6
                 if let h = p.header {
                     h.frame.origin = NSPoint(x: pad, y: base + (rowH - h.frame.height) / 2)
