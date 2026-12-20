@@ -129,7 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sections = results.map { r -> PopupSection in
             let header = r.sourceName.isEmpty ? "→ \(r.targetName)" : "\(r.sourceName) → \(r.targetName)"
             return PopupSection(header: header, text: r.text,
-                                speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode)
+                                speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode,
+                                note: r.alternatives)
         }
         popup.show(sections: sections, original: original,
                    originalSpeech: Languages.speech(for: results.first?.sourceCode ?? ""), near: point,
@@ -233,6 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(l.name, checked: l.code == Settings.secondLang) { Settings.secondLang = l.code }
         }
         menu.addItem(submenu("Also show in (second translation)", secondItems))
+        menu.addItem(item("Show alternative translations for words", checked: Settings.showAlternatives) {
+            Settings.showAlternatives.toggle()
+        })
 
         // Source language
         var fromItems = [item("Auto-detect", checked: Settings.sourceLang == "auto") { Settings.sourceLang = "auto" }]
