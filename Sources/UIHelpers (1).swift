@@ -136,26 +136,61 @@ final class ResizeHandle: NSView {
     }
 }
 
-/// Start the app when the user logs in (needs the app to be in the Applications folder).
+/// Start the app when the user logs in.
+/// First tries the system way (SMAppService). That is often refused for apps that are not notarized,
+/// so a small LaunchAgent file in ~/Library/LaunchAgents is used as a fallback; it works from any folder.
 enum LoginItem {
-    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+    private static let label = "com.local.cmdcctranslate.login"
+
+    private static var agentURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    }
+
+    static var isOn: Bool {
+        SMAppService.mainApp.status == .enabled || FileManager.default.fileExists(atPath: agentURL.path)
+    }
 
     static func set(_ on: Bool) {
-        let service = SMAppService.mainApp
-        do {
-            if on { try service.register() } else { try service.unregister() }
-        } catch {
-            tell("Could not change \"Launch at login\"",
-                 "\(error.localizedDescription)\n\nMake sure CmdCC Translate is inside the Applications folder (drag it there from Downloads), open it from there, and try again.")
+        if on {
+            enable()
+        } else {
+            try? SMAppService.mainApp.unregister()
+            try? FileManager.default.removeItem(at: agentURL)
+        }
+    }
+
+    private static func enable() {
+        let path = Bundle.main.bundlePath
+        if path.contains("AppTranslocation") || path.hasPrefix("/Volumes/") {
+            tell("Move the app first",
+                 "CmdCC Translate is running from a temporary location. Drag it into the Applications folder, close it, open it from there, and try again.")
             return
         }
-        if on && service.status == .requiresApproval {
-            tell("One more step",
-                 "macOS needs your approval. Turn on \"CmdCC Translate\" in System Settings > General > Login Items & Extensions.")
-            SMAppService.openSystemSettingsLoginItems()
-        } else if on && service.status == .notFound {
-            tell("Launch at login",
-                 "macOS could not find the app. Move CmdCC Translate to the Applications folder, open it from there, and try again.")
+        let service = SMAppService.mainApp
+        do {
+            try service.register()
+            if service.status == .requiresApproval {
+                tell("One more step",
+                     "macOS needs your approval. Turn on \"CmdCC Translate\" in System Settings > General > Login Items & Extensions.")
+                SMAppService.openSystemSettingsLoginItems()
+            }
+            return
+        } catch {
+            // Fall through to the LaunchAgent method.
+        }
+        do {
+            let plist: [String: Any] = [
+                "Label": label,
+                "ProgramArguments": ["/usr/bin/open", "-a", path],
+                "RunAtLoad": true
+            ]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            let dir = agentURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: agentURL, options: .atomic)
+        } catch {
+            tell("Could not turn on \"Launch at login\"", error.localizedDescription)
         }
     }
 
