@@ -4,12 +4,17 @@ final class SettingsWindowController: NSWindowController {
     private let deeplKey = NSSecureTextField()
     private let openaiKey = NSSecureTextField()
     private let claudeKey = NSSecureTextField()
+    private let elevenKey = NSSecureTextField()
     private let openaiModel = NSTextField()
+    private let openaiVoice = NSTextField()
+    private let openaiSpeechModel = NSTextField()
     private let claudeModel = NSTextField()
+    private let elevenVoice = NSTextField()
+    private let elevenModel = NSTextField()
     private let instructionsView = NSTextView()
 
     init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 470),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
                            styleMask: [.titled, .closable],
                            backing: .buffered, defer: false)
         win.title = "CmdCC Translate – Settings"
@@ -23,24 +28,29 @@ final class SettingsWindowController: NSWindowController {
     private func buildUI(in view: NSView) {
         let note = NSTextField(labelWithString: "API keys are stored in your Mac's Keychain.")
         note.textColor = NSColor.secondaryLabelColor
-        note.frame = NSRect(x: 20, y: 432, width: 440, height: 18)
+        note.frame = NSRect(x: 20, y: 582, width: 440, height: 18)
         view.addSubview(note)
 
-        addRow("DeepL API key", deeplKey, y: 395, placeholder: "Free keys end with :fx", in: view)
-        addRow("OpenAI API key", openaiKey, y: 360, placeholder: "sk-...", in: view)
-        addRow("OpenAI model", openaiModel, y: 325, placeholder: "gpt-6-luna", in: view)
-        addRow("Claude API key", claudeKey, y: 290, placeholder: "sk-ant-...", in: view)
-        addRow("Claude model", claudeModel, y: 255, placeholder: "claude-haiku-5-5", in: view)
+        addRow("DeepL API key", deeplKey, y: 545, placeholder: "Free keys end with :fx", in: view)
+        addRow("OpenAI API key", openaiKey, y: 510, placeholder: "sk-...", in: view)
+        addRow("OpenAI model", openaiModel, y: 475, placeholder: "gpt-6-luna", in: view)
+        addRow("OpenAI voice", openaiVoice, y: 440, placeholder: "marin", in: view)
+        addRow("OpenAI speech model", openaiSpeechModel, y: 405, placeholder: "gpt-4o-mini-tts", in: view)
+        addRow("Claude API key", claudeKey, y: 370, placeholder: "sk-ant-...", in: view)
+        addRow("Claude model", claudeModel, y: 335, placeholder: "claude-haiku-5-5", in: view)
+        addRow("ElevenLabs API key", elevenKey, y: 300, placeholder: "for natural voices", in: view)
+        addRow("ElevenLabs Voice ID", elevenVoice, y: 265, placeholder: "copy it from your ElevenLabs voices", in: view)
+        addRow("ElevenLabs model", elevenModel, y: 230, placeholder: "eleven_multilingual_v2", in: view)
 
         let instLabel = NSTextField(labelWithString: "Instructions for OpenAI / Claude (tone, terminology, Arabic style):")
-        instLabel.frame = NSRect(x: 20, y: 222, width: 440, height: 18)
+        instLabel.frame = NSRect(x: 20, y: 197, width: 440, height: 18)
         view.addSubview(instLabel)
 
-        let scroll = NSScrollView(frame: NSRect(x: 20, y: 70, width: 440, height: 145))
+        let scroll = NSScrollView(frame: NSRect(x: 20, y: 70, width: 440, height: 120))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        instructionsView.frame = NSRect(x: 0, y: 0, width: 440, height: 145)
-        instructionsView.minSize = NSSize(width: 0, height: 145)
+        instructionsView.frame = NSRect(x: 0, y: 0, width: 440, height: 120)
+        instructionsView.minSize = NSSize(width: 0, height: 120)
         instructionsView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         instructionsView.isVerticallyResizable = true
         instructionsView.isHorizontallyResizable = false
@@ -71,8 +81,13 @@ final class SettingsWindowController: NSWindowController {
         deeplKey.stringValue = Keychain.get("deepl") ?? ""
         openaiKey.stringValue = Keychain.get("openai") ?? ""
         claudeKey.stringValue = Keychain.get("claude") ?? ""
+        elevenKey.stringValue = Keychain.get("elevenlabs") ?? ""
         openaiModel.stringValue = Settings.openAIModel
+        openaiVoice.stringValue = Settings.openAIVoice
+        openaiSpeechModel.stringValue = Settings.openAISpeechModel
         claudeModel.stringValue = Settings.claudeModel
+        elevenVoice.stringValue = Settings.elevenVoiceID
+        elevenModel.stringValue = Settings.elevenModel
         instructionsView.string = Settings.instructions
         NSApp.activate(ignoringOtherApps: true)
         window?.center()
@@ -84,10 +99,18 @@ final class SettingsWindowController: NSWindowController {
         Keychain.set(deeplKey.stringValue.trimmed, for: "deepl")
         Keychain.set(openaiKey.stringValue.trimmed, for: "openai")
         Keychain.set(claudeKey.stringValue.trimmed, for: "claude")
+        Keychain.set(elevenKey.stringValue.trimmed, for: "elevenlabs")
         let om = openaiModel.stringValue.trimmed
+        let ov = openaiVoice.stringValue.trimmed
+        let os = openaiSpeechModel.stringValue.trimmed
         let cm = claudeModel.stringValue.trimmed
+        let em = elevenModel.stringValue.trimmed
         if !om.isEmpty { Settings.openAIModel = om }
+        if !ov.isEmpty { Settings.openAIVoice = ov }
+        if !os.isEmpty { Settings.openAISpeechModel = os }
         if !cm.isEmpty { Settings.claudeModel = cm }
+        if !em.isEmpty { Settings.elevenModel = em }
+        Settings.elevenVoiceID = elevenVoice.stringValue.trimmed
         Settings.instructions = instructionsView.string
         window?.close()
     }
