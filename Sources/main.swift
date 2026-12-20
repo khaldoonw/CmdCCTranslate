@@ -260,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Voice engine (system voices or ElevenLabs)
         menu.addItem(submenu("Voice engine", [
             item("System voices (free)", checked: Settings.ttsEngine == .system) { Settings.ttsEngine = .system },
+            item("Google (free, no API key)", checked: Settings.ttsEngine == .google) { Settings.ttsEngine = .google },
             item("OpenAI (natural, needs API key)", checked: Settings.ttsEngine == .openai) { Settings.ttsEngine = .openai },
             item("ElevenLabs (natural, needs API key)", checked: Settings.ttsEngine == .elevenlabs) { Settings.ttsEngine = .elevenlabs }
         ]))
