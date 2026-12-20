@@ -14,6 +14,34 @@ struct EngineError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// Small in-memory cache of finished translations (cleared when the app quits).
+enum TranslationCache {
+    private static let lock = NSLock()
+    private static var store: [String: TranslationResult] = [:]
+    private static var order: [String] = []
+    private static let limit = 300
+
+    static func get(_ key: String) -> TranslationResult? {
+        lock.lock(); defer { lock.unlock() }
+        return store[key]
+    }
+
+    static func set(_ key: String, _ value: TranslationResult) {
+        lock.lock(); defer { lock.unlock() }
+        if store[key] == nil { order.append(key) }
+        store[key] = value
+        while order.count > limit {
+            store.removeValue(forKey: order.removeFirst())
+        }
+    }
+
+    static func clear() {
+        lock.lock(); defer { lock.unlock() }
+        store.removeAll()
+        order.removeAll()
+    }
+}
+
 enum Translator {
 
     // MARK: Entry points
@@ -38,10 +66,30 @@ enum Translator {
     }
 
     /// Translates and, for short inputs, adds alternative translations (a failure there is ignored).
+    /// Results are kept in a memory cache, so the same text is shown instantly the next time.
     static func translate(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
+        let wantsAlternatives = Settings.showAlternatives && Alternatives.isShort(input)
+        let key = [
+            "\(Settings.engine)",
+            targetOverride ?? "main:\(Settings.targetLang)",
+            Settings.sourceLang,
+            Settings.fallbackLang,
+            Settings.openAIModel,
+            Settings.claudeModel,
+            Settings.instructions,
+            wantsAlternatives ? "alt" : "noalt",
+            input.trimmed
+        ].joined(separator: "\u{1F}")
+
+        if let hit = TranslationCache.get(key) { return hit }
+
         var r = try await translateCore(input, targetOverride: targetOverride)
-        if Settings.showAlternatives && Alternatives.isShort(input) {
+        if wantsAlternatives {
             r.alternatives = (try? await Alternatives.fetch(input, to: r.targetCode, excluding: r.text)) ?? ""
+        }
+        // Do not keep a result whose alternatives lookup failed, so the next try can fill them in.
+        if !wantsAlternatives || !r.alternatives.isEmpty {
+            TranslationCache.set(key, r)
         }
         return r
     }
