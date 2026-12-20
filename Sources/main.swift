@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastCopyTime: Date?
     private var timer: Timer?
     private var settingsController: SettingsWindowController?
+    private var mainController: MainWindowController?
     private var lastOriginal = ""
     private var lastPoint = NSPoint.zero
     private var lastResults: [TranslationResult] = []
@@ -197,6 +198,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previewSynth.speak(u)
     }
 
+    // MARK: Windows
+
+    private func openSettings() {
+        if settingsController == nil {
+            let c = SettingsWindowController()
+            c.onChange = { [weak self] in self?.rebuildMenu() }
+            settingsController = c
+        }
+        settingsController?.present()
+    }
+
+    private func openMainWindow(translating text: String? = nil) {
+        if mainController == nil {
+            let c = MainWindowController()
+            c.onSettingsChanged = { [weak self] in self?.rebuildMenu() }
+            c.onHistoryChanged = { [weak self] in self?.rebuildMenu() }
+            c.onCopied = { [weak self] in self?.resetDetection() }
+            c.onOpenSettings = { [weak self] in self?.openSettings() }
+            mainController = c
+        }
+        if let text = text {
+            mainController?.translate(text: text)
+        } else {
+            mainController?.present()
+        }
+    }
+
     // MARK: Menu
 
     private func item(_ title: String, checked: Bool = false, apply: @escaping () -> Void) -> NSMenuItem {
@@ -222,6 +250,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildMenu() {
         let menu = NSMenu()
+
+        let openItem = item("Open translator window…") { [weak self] in self?.openMainWindow() }
+        openItem.keyEquivalent = "t"
+        menu.addItem(openItem)
+        menu.addItem(item("Translate clipboard in window") { [weak self] in
+            if let text = NSPasteboard.general.string(forType: .string)?.trimmed, !text.isEmpty {
+                self?.openMainWindow(translating: text)
+            } else {
+                self?.openMainWindow()
+            }
+        })
+        menu.addItem(.separator())
 
         // Target language
         menu.addItem(submenu("Translate to", Languages.all.map { l in
@@ -359,11 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         })
 
-        let settingsItem = item("Settings…") { [weak self] in
-            guard let self = self else { return }
-            if self.settingsController == nil { self.settingsController = SettingsWindowController() }
-            self.settingsController?.present()
-        }
+        let settingsItem = item("Settings…") { [weak self] in self?.openSettings() }
         settingsItem.keyEquivalent = ","
         menu.addItem(settingsItem)
 
