@@ -197,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(e.title, checked: e == Settings.engine) { Settings.engine = e }
         }))
 
+        // Text size of the popup
+        let sizes: [(String, CGFloat)] = [("Small", 14), ("Medium", 16), ("Large", 18), ("Extra large", 22), ("Huge", 26)]
+        menu.addItem(submenu("Text size", sizes.map { s in
+            item(s.0, checked: abs(Settings.fontSize - s.1) < 0.5) { Settings.fontSize = s.1 }
+        }))
+
         // Double-copy speed
         let speeds: [(String, Double)] = [("Fast (0.4 s)", 0.4), ("Normal (0.6 s)", 0.6), ("Slow (0.9 s)", 0.9)]
         menu.addItem(submenu("Double-copy speed", speeds.map { s in
