@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsController: SettingsWindowController?
     private var lastOriginal = ""
     private var lastPoint = NSPoint.zero
+    private var lastResults: [TranslationResult] = []
 
     // MARK: Launch
 
@@ -33,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenu()
 
         popup.onCopied = { [weak self] in self?.resetDetection() }
-        popup.onLanguageChange = { [weak self] code in self?.retranslate(to: code) }
+        popup.onLanguageChange = { [weak self] index, code in self?.retranslate(index: index, to: code) }
         lastChangeCount = pasteboard.changeCount
 
         // Cmd+C twice = the clipboard changes twice within a short time.
@@ -95,11 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.showLoading(near: point)
         Task { @MainActor in
             do {
-                let r = try await Translator.translate(text)
-                self.present(r, original: text, near: point)
+                let results = try await Translator.translateAll(text)
+                self.lastResults = results
+                self.present(results, original: text, near: point)
                 if Settings.saveHistory {
-                    History.add(HistoryItem(source: text, translation: r.text,
-                                            from: r.sourceName, to: r.targetName, date: Date()))
+                    for r in results {
+                        History.add(HistoryItem(source: text, translation: r.text,
+                                                from: r.sourceName, to: r.targetName, date: Date()))
+                    }
                     self.rebuildMenu()
                 }
             } catch {
@@ -108,23 +112,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func present(_ r: TranslationResult, original: String, near point: NSPoint) {
-        let header = r.sourceName.isEmpty ? "→ \(r.targetName)" : "\(r.sourceName) → \(r.targetName)"
-        popup.show(header: header, text: r.text, speech: Languages.speech(for: r.targetCode), near: point,
-                   original: original, originalSpeech: Languages.speech(for: r.sourceCode),
-                   targetCode: r.targetCode)
+    private func present(_ results: [TranslationResult], original: String, near point: NSPoint) {
+        let sections = results.map { r -> PopupSection in
+            let header = r.sourceName.isEmpty ? "→ \(r.targetName)" : "\(r.sourceName) → \(r.targetName)"
+            return PopupSection(header: header, text: r.text,
+                                speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode)
+        }
+        popup.show(sections: sections, original: original,
+                   originalSpeech: Languages.speech(for: results.first?.sourceCode ?? ""), near: point)
     }
 
-    /// Called when the user picks another target language inside the popup.
-    private func retranslate(to code: String) {
+    /// Called when the user picks another language for one of the translations inside the popup.
+    private func retranslate(index: Int, to code: String) {
         let text = lastOriginal
         let point = lastPoint
-        guard !text.isEmpty else { return }
+        let current = lastResults
+        guard !text.isEmpty, index >= 0, index < current.count else { return }
         popup.showLoading(near: point)
         Task { @MainActor in
             do {
                 let r = try await Translator.translate(text, targetOverride: code)
-                self.present(r, original: text, near: point)
+                var updated = current
+                updated[index] = r
+                self.lastResults = updated
+                self.present(updated, original: text, near: point)
             } catch {
                 self.popup.show(header: "Error", text: error.localizedDescription, speech: nil, near: point)
             }
@@ -161,6 +172,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(submenu("Translate to", Languages.all.map { l in
             item(l.name, checked: l.code == Settings.targetLang) { Settings.targetLang = l.code }
         }))
+
+        // Second translation (shown together with the first)
+        var secondItems = [item("None", checked: Settings.secondLang.isEmpty) { Settings.secondLang = "" }]
+        secondItems += Languages.all.map { l in
+            item(l.name, checked: l.code == Settings.secondLang) { Settings.secondLang = l.code }
+        }
+        menu.addItem(submenu("Also show in (second translation)", secondItems))
 
         // Source language
         var fromItems = [item("Auto-detect", checked: Settings.sourceLang == "auto") { Settings.sourceLang = "auto" }]
@@ -207,7 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let point = NSEvent.mouseLocation
                     self.lastOriginal = h.source
                     self.lastPoint = point
-                    self.present(r, original: h.source, near: point)
+                    self.lastResults = [r]
+                    self.present([r], original: h.source, near: point)
                 }
                 it.toolTip = h.source
                 historyItems.append(it)
