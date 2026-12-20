@@ -67,7 +67,7 @@ enum Engine: String, CaseIterable {
 // MARK: - Settings
 
 enum TTSEngine: String {
-    case system, google, elevenlabs, openai
+    case system, google, openai
 }
 
 enum Settings {
@@ -95,14 +95,6 @@ enum Settings {
     static var openAISpeechModel: String {
         get { d.string(forKey: "openAISpeechModel") ?? "gpt-4o-mini-tts" }
         set { d.set(newValue, forKey: "openAISpeechModel") }
-    }
-    static var elevenVoiceID: String {
-        get { d.string(forKey: "elevenVoiceID") ?? "" }
-        set { d.set(newValue, forKey: "elevenVoiceID") }
-    }
-    static var elevenModel: String {
-        get { d.string(forKey: "elevenModel") ?? "eleven_multilingual_v2" }
-        set { d.set(newValue, forKey: "elevenModel") }
     }
     /// Chosen voice per language (key = base language code like "ar"). nil = system default for that language.
     static func voiceID(for code: String) -> String? {
