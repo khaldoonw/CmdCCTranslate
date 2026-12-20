@@ -10,6 +10,15 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/apple/Products/Release/CmdCCTranslate "$APP/Contents/MacOS/CmdCCTranslate"
 
+# App icon (best effort: the build continues without it if this step fails)
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$ICONSET"
+if swift tools/make-icon.swift "$ICONSET" && iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"; then
+    echo "Icon created."
+else
+    echo "Icon step skipped."
+fi
+
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -19,9 +28,10 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleDisplayName</key><string>CmdCC Translate</string>
     <key>CFBundleIdentifier</key><string>com.local.cmdcctranslate</string>
     <key>CFBundleExecutable</key><string>CmdCCTranslate</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>2.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -29,9 +39,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
-# Ad-hoc sign so macOS runs it without complaints
+# Ad-hoc sign so macOS runs it
 codesign --force --deep --sign - "$APP"
 
 echo ""
 echo "Done: $(pwd)/$APP"
-echo "Drag it into /Applications, then double-click to start."
