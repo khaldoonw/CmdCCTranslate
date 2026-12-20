@@ -174,23 +174,45 @@ enum Keychain {
         ]
     }
 
+    // API keys are kept in a private file inside your user folder instead of the macOS Keychain.
+    // This avoids the Keychain password prompt that appears after every update of an unsigned app.
+    // File: ~/Library/Application Support/CmdCCTranslate/keys.json (readable only by your user).
+
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("CmdCCTranslate", isDirectory: true)
+            .appendingPathComponent("keys.json")
+    }
+
+    private static func loadAll() -> [String: String] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return dict
+    }
+
+    private static func saveAll(_ dict: [String: String]) {
+        let url = fileURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        guard let data = try? JSONEncoder().encode(dict) else { return }
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
     static func get(_ account: String) -> String? {
-        var q = baseQuery(account)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let v = loadAll()[account]
+        return (v?.isEmpty ?? true) ? nil : v
     }
 
     static func set(_ value: String, for account: String) {
-        let base = baseQuery(account)
-        SecItemDelete(base as CFDictionary)
-        if value.isEmpty { return }
-        var add = base
-        add[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(add as CFDictionary, nil)
+        var dict = loadAll()
+        if value.isEmpty {
+            dict.removeValue(forKey: account)
+        } else {
+            dict[account] = value
+        }
+        saveAll(dict)
     }
 }
 
