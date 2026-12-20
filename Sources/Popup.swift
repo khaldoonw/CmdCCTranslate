@@ -311,8 +311,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
         isConfiguring = true
         // The popup opens at the size the user last gave it (content is scaled, not re-laid out).
-        let scale = CGFloat(Settings.popupScale)
-        let shown = NSSize(width: size.width * scale, height: size.height * scale)
+        let userScale = CGFloat(Settings.popupScale)
+        let shown = NSSize(width: size.width * userScale, height: size.height * userScale)
         content.frame = NSRect(origin: .zero, size: shown)
         content.setBoundsSize(size)
 
