@@ -67,7 +67,7 @@ enum Engine: String, CaseIterable {
 // MARK: - Settings
 
 enum TTSEngine: String {
-    case system, elevenlabs, openai
+    case system, google, elevenlabs, openai
 }
 
 enum Settings {
