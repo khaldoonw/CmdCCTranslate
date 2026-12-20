@@ -261,12 +261,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(s.0, checked: abs(Settings.fontSize - s.1) < 0.5) { Settings.fontSize = s.1 }
         }))
 
-        // Voice engine (system voices or ElevenLabs)
+        // Voice engine (system voices, Google or OpenAI)
         menu.addItem(submenu("Voice engine", [
             item("System voices (free)", checked: Settings.ttsEngine == .system) { Settings.ttsEngine = .system },
             item("Google (free, no API key)", checked: Settings.ttsEngine == .google) { Settings.ttsEngine = .google },
-            item("OpenAI (natural, needs API key)", checked: Settings.ttsEngine == .openai) { Settings.ttsEngine = .openai },
-            item("ElevenLabs (natural, needs API key)", checked: Settings.ttsEngine == .elevenlabs) { Settings.ttsEngine = .elevenlabs }
+            item("OpenAI (natural, needs API key)", checked: Settings.ttsEngine == .openai) { Settings.ttsEngine = .openai }
         ]))
 
         // Voice per language (system voices)
