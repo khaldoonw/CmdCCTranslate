@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import AVFoundation
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -78,6 +79,22 @@ enum Settings {
     static var fallbackLang: String {
         get { d.string(forKey: "fallbackLang") ?? "en" }
         set { d.set(newValue, forKey: "fallbackLang") }
+    }
+    /// Chosen voice per language (key = base language code like "ar"). nil = system default for that language.
+    static func voiceID(for code: String) -> String? {
+        d.string(forKey: "voice.\(code)")
+    }
+    static func setVoiceID(_ id: String?, for code: String) {
+        if let id = id {
+            d.set(id, forKey: "voice.\(code)")
+        } else {
+            d.removeObject(forKey: "voice.\(code)")
+        }
+    }
+    /// Speech rate, 0...1 (0.5 is the system default).
+    static var speechRate: Float {
+        get { let v = d.float(forKey: "speechRate"); return v == 0 ? AVSpeechUtteranceDefaultSpeechRate : v }
+        set { d.set(newValue, forKey: "speechRate") }
     }
     /// Text size of the popup in points (the popup grows with it).
     static var fontSize: CGFloat {
