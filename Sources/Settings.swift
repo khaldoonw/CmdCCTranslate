@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import AVFoundation
+import AppKit
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -121,6 +122,32 @@ enum Settings {
     static var fontSize: CGFloat {
         get { let v = d.double(forKey: "fontSize"); return v == 0 ? 18 : CGFloat(v) }
         set { d.set(Double(newValue), forKey: "fontSize") }
+    }
+    /// How much bigger/smaller than normal the user resized the popup (1 = normal). Kept for the next popups.
+    static var popupScale: Double {
+        get { let v = d.double(forKey: "popupScale"); return v == 0 ? 1 : min(max(v, 0.6), 3) }
+        set { d.set(min(max(newValue, 0.6), 3), forKey: "popupScale") }
+    }
+    /// true = the popup opens where the user last put it; false = it opens next to the mouse.
+    static var pinPopup: Bool {
+        get { d.bool(forKey: "pinPopup") }
+        set { d.set(newValue, forKey: "pinPopup") }
+    }
+    /// Top-left corner of the popup where the user last left it (screen coordinates).
+    static var pinnedTopLeft: NSPoint? {
+        get {
+            guard d.object(forKey: "pinX") != nil, d.object(forKey: "pinY") != nil else { return nil }
+            return NSPoint(x: d.double(forKey: "pinX"), y: d.double(forKey: "pinY"))
+        }
+        set {
+            if let p = newValue {
+                d.set(Double(p.x), forKey: "pinX")
+                d.set(Double(p.y), forKey: "pinY")
+            } else {
+                d.removeObject(forKey: "pinX")
+                d.removeObject(forKey: "pinY")
+            }
+        }
     }
     /// Second language shown together with the first one. Empty string = off.
     static var secondLang: String {
