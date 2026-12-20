@@ -17,7 +17,7 @@ struct PopupSection {
     var note: String = ""        // secondary text under the translation (alternatives)
 }
 
-final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, NSWindowDelegate {
     /// Called after a Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
     var onCopied: (() -> Void)?
     /// Called with (section index, language code) when the user picks another language for a section.
@@ -27,6 +27,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     var isShowing: Bool { panel != nil }
 
     private var panel: NSPanel?
+    private var scaledContent: NSView?     // the popup content; it is scaled when the user resizes the popup
+    private var baseSize = NSSize.zero     // size the content was laid out at
     private var globalMonitor: Any?
     private var sections: [PopupSection] = []
     private var originalText = ""
@@ -69,8 +71,10 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     func close() {
         stopAllSpeech()
+        panel?.delegate = nil
         panel?.orderOut(nil)
         panel = nil
+        scaledContent = nil
         speakButtons = []
         originalButton = nil
         if let g = globalMonitor {
@@ -139,11 +143,18 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                              header: nil, popup: nil, copy: nil, speak: nil)
 
             if !sec.note.isEmpty {
-                let noteAttr = NSAttributedString(string: sec.note, attributes: [
+                let noteAttr = NSMutableAttributedString(string: sec.note, attributes: [
                     .font: smallFont,
                     .foregroundColor: NSColor.secondaryLabelColor,
                     .paragraphStyle: para
                 ])
+                // First line ("Alternatives") as a small bold heading.
+                if let lineEnd = sec.note.firstIndex(of: "\n") {
+                    noteAttr.addAttributes([
+                        .font: NSFont.systemFont(ofSize: max(10, fontSize * 0.62), weight: .bold),
+                        .foregroundColor: NSColor.tertiaryLabelColor
+                    ], range: NSRange(sec.note.startIndex..<lineEnd, in: sec.note))
+                }
                 let nb = noteAttr.boundingRect(with: NSSize(width: maxW, height: 10000),
                                                options: [.usesLineFragmentOrigin, .usesFontLeading])
                 let nl = NSTextField(wrappingLabelWithString: sec.note)
@@ -223,11 +234,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let content = NSVisualEffectView(frame: .zero)
         content.material = .popover
         content.state = .active
-        content.wantsLayer = true
-        content.layer?.cornerRadius = 16
-        content.layer?.masksToBounds = true
-        content.layer?.borderWidth = 0.5
-        content.layer?.borderColor = NSColor.separatorColor.cgColor
+        // A mask image gives the blurred background real rounded corners (no white corners).
+        content.maskImage = PopupController.roundedMask(radius: 16)
 
         var cursor = pad
         if !bottomButtons.isEmpty {
@@ -237,7 +245,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 content.addSubview(b)
                 x += b.frame.width + 6
             }
-            cursor += btnH + 10
+            cursor += btnH + 8
+            let rule = NSBox(frame: NSRect(x: pad, y: cursor, width: innerW, height: 1))
+            rule.boxType = .separator
+            content.addSubview(rule)
+            cursor += 12
         }
 
         for (i, p) in parts.enumerated().reversed() {
@@ -289,16 +301,26 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
         content.frame = NSRect(origin: .zero, size: size)
 
-        // Accent strip on the left edge.
-        let strip = NSView(frame: NSRect(x: 0, y: 0, width: 5, height: size.height))
+        // Accent bar on the left edge (inset, so it stays inside the rounded corners).
+        let strip = NSView(frame: NSRect(x: 6, y: 16, width: 4, height: max(8, size.height - 32)))
         strip.wantsLayer = true
         strip.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        strip.layer?.cornerRadius = 2
         content.addSubview(strip)
 
         let panel = FloatingPanel(contentRect: content.frame,
-                                  styleMask: [.borderless, .nonactivatingPanel],
+                                  styleMask: [.borderless, .nonactivatingPanel, .resizable],
                                   backing: .buffered, defer: false)
-        panel.contentView = content
+        // The popup can be resized from its edges and corners; the content is scaled in proportion.
+        let host = NSView(frame: content.frame)
+        host.addSubview(content)
+        panel.contentView = host
+        panel.delegate = self
+        panel.contentAspectRatio = size
+        panel.contentMinSize = NSSize(width: size.width * 0.6, height: size.height * 0.6)
+        panel.contentMaxSize = NSSize(width: size.width * 3, height: size.height * 3)
+        baseSize = size
+        scaledContent = content
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -321,6 +343,28 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             self?.close()
         }
+    }
+
+    /// Resizable rounded-rectangle mask for the blurred background.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let d = radius * 2 + 1
+        let img = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        img.resizingMode = .stretch
+        return img
+    }
+
+    // MARK: Resizing (the content is scaled, not re-laid out)
+
+    func windowDidResize(_ notification: Notification) {
+        guard let host = panel?.contentView, let content = scaledContent, baseSize.width > 0 else { return }
+        content.frame = host.bounds
+        content.setBoundsSize(baseSize)
+        panel?.invalidateShadow()
     }
 
     // MARK: Actions
