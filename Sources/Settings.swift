@@ -79,6 +79,11 @@ enum Settings {
         get { d.string(forKey: "fallbackLang") ?? "en" }
         set { d.set(newValue, forKey: "fallbackLang") }
     }
+    /// Text size of the popup in points (the popup grows with it).
+    static var fontSize: CGFloat {
+        get { let v = d.double(forKey: "fontSize"); return v == 0 ? 18 : CGFloat(v) }
+        set { d.set(Double(newValue), forKey: "fontSize") }
+    }
     /// Second language shown together with the first one. Empty string = off.
     static var secondLang: String {
         get { d.string(forKey: "secondLang") ?? "en" }
