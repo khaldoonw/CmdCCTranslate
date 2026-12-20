@@ -295,6 +295,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(e.title, checked: e == Settings.engine) { Settings.engine = e }
         }))
 
+        // Where the popup appears
+        menu.addItem(submenu("Popup position", [
+            item("Follow the mouse", checked: !Settings.pinPopup) { Settings.pinPopup = false },
+            item("Stay where I put it (drag the popup)", checked: Settings.pinPopup) { Settings.pinPopup = true },
+            .separator(),
+            item("Reset popup size") { Settings.popupScale = 1 }
+        ]))
+
         // Text size of the popup
         let sizes: [(String, CGFloat)] = [("Small", 14), ("Medium", 16), ("Large", 18), ("Extra large", 22), ("Huge", 26)]
         menu.addItem(submenu("Text size", sizes.map { s in
