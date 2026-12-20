@@ -341,25 +341,33 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         speechTask = nil
     }
 
-    private func speakWithCloud(text: String, button: NSButton?) {
+    private func speakWithCloud(text: String, lang: String?, button: NSButton?) {
         button?.title = "Loading…"
         speechTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
             do {
                 let engine = Settings.ttsEngine
+                let code = lang.map { Languages.baseCode($0) } ?? ""
                 let cacheKey: String
-                if engine == .openai {
+                switch engine {
+                case .openai:
                     cacheKey = "openai|\(Settings.openAIVoice)|\(Settings.openAISpeechModel)|\(text)"
-                } else {
+                case .google:
+                    cacheKey = "google|\(code)|\(text)"
+                default:
                     cacheKey = "eleven|\(Settings.elevenVoiceID)|\(Settings.elevenModel)|\(text)"
                 }
                 let data: Data
                 if let cached = self.audioCache[cacheKey] {
                     data = cached
                 } else {
-                    if engine == .openai {
+                    switch engine {
+                    case .openai:
                         data = try await OpenAISpeech.synthesize(text)
-                    } else {
+                    case .google:
+                        if code.isEmpty { throw EngineError(message: "No Google voice for this language.") }
+                        data = try await GoogleSpeech.synthesize(text, languageCode: code)
+                    default:
                         data = try await ElevenLabs.synthesize(text)
                     }
                     if self.audioCache.count > 20 { self.audioCache.removeAll() }
@@ -390,7 +398,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
         guard !text.isEmpty else { return }
         if Settings.ttsEngine != .system {
-            speakWithCloud(text: text, button: button)
+            speakWithCloud(text: text, lang: lang, button: button)
             return
         }
         let u = AVSpeechUtterance(string: text)
