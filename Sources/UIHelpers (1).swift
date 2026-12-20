@@ -96,6 +96,9 @@ final class ResizeHandle: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Without this the window would be dragged (it is movable by its background) instead of resized.
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
