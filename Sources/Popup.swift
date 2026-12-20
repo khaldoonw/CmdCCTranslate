@@ -6,24 +6,30 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// One translation block inside the popup.
+struct PopupSection {
+    let header: String
+    let text: String
+    let speech: String?      // BCP-47 code for text-to-speech, nil if no voice
+    let targetCode: String
+}
+
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
-    /// Called after the Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
+    /// Called after a Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
     var onCopied: (() -> Void)?
-    /// Called with a language code when the user picks another target language inside the popup.
-    var onLanguageChange: ((String) -> Void)?
+    /// Called with (section index, language code) when the user picks another language for a section.
+    var onLanguageChange: ((Int, String) -> Void)?
 
     private var panel: NSPanel?
     private var globalMonitor: Any?
-    private var currentText = ""
-    private var speechLang: String?
+    private var sections: [PopupSection] = []
     private var originalText = ""
     private var originalSpeechLang: String?
     private let synth = AVSpeechSynthesizer()
-    private weak var copyButton: NSButton?
-    private weak var speakButton: NSButton?
-    private weak var originalButton: NSButton?
+    private var speakButtons: [NSButton] = []
+    private var originalButton: NSButton?
 
-    private let speakIdle = "Hear translation"
+    private let speakIdle = "Hear"
     private let originalIdle = "Hear original"
 
     override init() {
@@ -31,94 +37,138 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         synth.delegate = self
     }
 
+    // MARK: Public API
+
     func showLoading(near point: NSPoint) {
-        show(header: nil, text: "…", speech: nil, near: point, buttons: false)
+        display(sections: [PopupSection(header: "", text: "…", speech: nil, targetCode: "")],
+                controls: false, original: "", originalSpeech: nil, near: point)
     }
 
-    func show(header: String?, text: String, speech: String?, near point: NSPoint, buttons: Bool = true,
-              original: String? = nil, originalSpeech: String? = nil, targetCode: String? = nil) {
+    /// Simple message (errors etc.), without buttons.
+    func show(header: String?, text: String, speech: String?, near point: NSPoint) {
+        display(sections: [PopupSection(header: header ?? "", text: text, speech: speech, targetCode: "")],
+                controls: false, original: "", originalSpeech: nil, near: point)
+    }
+
+    /// One or more translations, each with its own buttons and language switcher.
+    func show(sections: [PopupSection], original: String, originalSpeech: String?, near point: NSPoint) {
+        display(sections: sections, controls: true, original: original, originalSpeech: originalSpeech, near: point)
+    }
+
+    func close() {
+        synth.stopSpeaking(at: .immediate)
+        panel?.orderOut(nil)
+        panel = nil
+        speakButtons = []
+        originalButton = nil
+        if let g = globalMonitor {
+            NSEvent.removeMonitor(g)
+            globalMonitor = nil
+        }
+    }
+
+    // MARK: Layout
+
+    private func makeButton(_ title: String, _ action: Selector) -> NSButton {
+        let b = NSButton(title: title, target: self, action: action)
+        b.bezelStyle = .rounded
+        b.controlSize = .small
+        b.font = NSFont.systemFont(ofSize: 11)
+        b.sizeToFit()
+        return b
+    }
+
+    private struct Parts {
+        var attr: NSAttributedString
+        var textW: CGFloat
+        var textH: CGFloat
+        var header: NSTextField?
+        var popup: NSPopUpButton?
+        var copy: NSButton?
+        var speak: NSButton?
+    }
+
+    private func display(sections newSections: [PopupSection], controls: Bool, original: String,
+                         originalSpeech: String?, near point: NSPoint) {
         close()
-        currentText = text
-        speechLang = speech
-        originalText = original ?? ""
+        sections = newSections
+        originalText = original
         originalSpeechLang = originalSpeech
 
         let pad: CGFloat = 12
         let maxW: CGFloat = 380
-        let isRTL = text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) }
 
-        let para = NSMutableParagraphStyle()
-        para.alignment = isRTL ? .right : .left
-        para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
-        let attr = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 14),
-            .foregroundColor: NSColor.labelColor,
-            .paragraphStyle: para
-        ])
-        let bounds = attr.boundingRect(with: NSSize(width: maxW, height: 10000),
-                                       options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let textW = max(min(maxW, ceil(bounds.width) + 8), 160)
-        let textH = ceil(bounds.height) + 4
+        // 1) Build the views of every section.
+        var parts: [Parts] = []
+        for (i, sec) in newSections.enumerated() {
+            let isRTL = sec.text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) }
+            let para = NSMutableParagraphStyle()
+            para.alignment = isRTL ? .right : .left
+            para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
+            let attr = NSAttributedString(string: sec.text, attributes: [
+                .font: NSFont.systemFont(ofSize: 14),
+                .foregroundColor: NSColor.labelColor,
+                .paragraphStyle: para
+            ])
+            let bounds = attr.boundingRect(with: NSSize(width: maxW, height: 10000),
+                                           options: [.usesLineFragmentOrigin, .usesFontLeading])
+            var part = Parts(attr: attr,
+                             textW: max(min(maxW, ceil(bounds.width) + 8), 160),
+                             textH: ceil(bounds.height) + 4,
+                             header: nil, popup: nil, copy: nil, speak: nil)
 
-        // Header label (e.g. "English → Arabic")
-        var headerLabel: NSTextField?
-        if let header = header, !header.isEmpty {
-            let l = NSTextField(labelWithString: header)
-            l.font = NSFont.systemFont(ofSize: 11)
-            l.textColor = NSColor.secondaryLabelColor
-            l.sizeToFit()
-            headerLabel = l
-        }
-
-        // Language switcher
-        var langPopup: NSPopUpButton?
-        if buttons, let code = targetCode {
-            let pb = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 130, height: 22), pullsDown: false)
-            pb.addItems(withTitles: Languages.all.map { $0.name })
-            pb.controlSize = .small
-            pb.font = NSFont.systemFont(ofSize: 11)
-            let base = Languages.baseCode(code)
-            if let idx = Languages.all.firstIndex(where: { $0.code == base }) {
-                pb.selectItem(at: idx)
+            if !sec.header.isEmpty {
+                let l = NSTextField(labelWithString: sec.header)
+                l.font = NSFont.systemFont(ofSize: 11)
+                l.textColor = NSColor.secondaryLabelColor
+                l.sizeToFit()
+                part.header = l
             }
-            pb.target = self
-            pb.action = #selector(languageChanged(_:))
-            langPopup = pb
-        }
 
-        // Buttons
-        func makeButton(_ title: String, _ action: Selector) -> NSButton {
-            let b = NSButton(title: title, target: self, action: action)
-            b.bezelStyle = .rounded
-            b.controlSize = .small
-            b.font = NSFont.systemFont(ofSize: 11)
-            b.sizeToFit()
-            return b
-        }
-        var rowButtons: [NSButton] = []
-        if buttons {
-            let c = makeButton("Copy", #selector(copyTapped))
-            copyButton = c
-            rowButtons.append(c)
-
-            let s = makeButton(speakIdle, #selector(speakTranslationTapped))
-            s.isEnabled = speech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
-            speakButton = s
-            rowButtons.append(s)
-
-            if !originalText.isEmpty {
-                let o = makeButton(originalIdle, #selector(speakOriginalTapped))
-                o.isEnabled = originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
-                originalButton = o
-                rowButtons.append(o)
+            if controls && !sec.targetCode.isEmpty {
+                let pb = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 130, height: 22), pullsDown: false)
+                pb.addItems(withTitles: Languages.all.map { $0.name })
+                pb.controlSize = .small
+                pb.font = NSFont.systemFont(ofSize: 11)
+                let base = Languages.baseCode(sec.targetCode)
+                if let idx = Languages.all.firstIndex(where: { $0.code == base }) { pb.selectItem(at: idx) }
+                pb.tag = i
+                pb.target = self
+                pb.action = #selector(languageChanged(_:))
+                part.popup = pb
             }
+
+            if controls {
+                let c = makeButton("Copy", #selector(copyTapped(_:)))
+                c.tag = i
+                part.copy = c
+                let s = makeButton(speakIdle, #selector(speakTapped(_:)))
+                s.tag = i
+                s.isEnabled = sec.speech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
+                part.speak = s
+                speakButtons.append(s)
+            }
+            parts.append(part)
         }
 
-        let buttonsW = rowButtons.reduce(CGFloat(0)) { $0 + $1.frame.width } + CGFloat(max(rowButtons.count - 1, 0)) * 6
-        let topRowW = (headerLabel?.frame.width ?? 0) + (langPopup != nil ? 138 : 0)
-        let innerW = max(textW, max(buttonsW, topRowW))
+        var origBtn: NSButton?
+        if controls && !original.isEmpty {
+            let o = makeButton(originalIdle, #selector(speakOriginalTapped))
+            o.isEnabled = originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
+            origBtn = o
+            originalButton = o
+        }
 
-        // Layout from the bottom up (AppKit origin is bottom-left).
+        // 2) Width of the content.
+        var innerW: CGFloat = 160
+        for p in parts {
+            let buttonsW = (p.copy?.frame.width ?? 0) + (p.speak != nil ? 6 + (p.speak?.frame.width ?? 0) : 0)
+            let topW = (p.header?.frame.width ?? 0) + (p.popup != nil ? 138 : 0)
+            innerW = max(innerW, p.textW, buttonsW, topW)
+        }
+        innerW = max(innerW, origBtn?.frame.width ?? 0)
+
+        // 3) Place everything, bottom-up (AppKit origin is bottom-left).
         let content = NSVisualEffectView(frame: .zero)
         content.material = .popover
         content.state = .active
@@ -127,53 +177,66 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         content.layer?.masksToBounds = true
 
         var cursor = pad
-        if !rowButtons.isEmpty {
-            var x = pad
-            for b in rowButtons {
-                b.frame.origin = NSPoint(x: x, y: cursor)
-                content.addSubview(b)
-                x += b.frame.width + 6
-            }
-            cursor += 22 + 8
+        if let o = origBtn {
+            o.frame.origin = NSPoint(x: pad, y: cursor)
+            content.addSubview(o)
+            cursor += 22 + 10
         }
 
-        let textLabel = NSTextField(wrappingLabelWithString: text)
-        textLabel.attributedStringValue = attr
-        textLabel.isSelectable = true
-        textLabel.maximumNumberOfLines = 0
-        textLabel.lineBreakMode = .byWordWrapping
-        textLabel.frame = NSRect(x: pad, y: cursor, width: innerW, height: textH)
-        content.addSubview(textLabel)
-        cursor += textH
+        for (i, p) in parts.enumerated().reversed() {
+            if let c = p.copy, let s = p.speak {
+                c.frame.origin = NSPoint(x: pad, y: cursor)
+                s.frame.origin = NSPoint(x: pad + c.frame.width + 6, y: cursor)
+                content.addSubview(c)
+                content.addSubview(s)
+                cursor += 22 + 8
+            }
 
-        if headerLabel != nil || langPopup != nil {
-            let rowH = max(headerLabel?.frame.height ?? 0, langPopup != nil ? 22 : 0)
-            let base = cursor + 6
-            if let h = headerLabel {
-                h.frame.origin = NSPoint(x: pad, y: base + (rowH - h.frame.height) / 2)
-                content.addSubview(h)
+            let textLabel = NSTextField(wrappingLabelWithString: newSections[i].text)
+            textLabel.attributedStringValue = p.attr
+            textLabel.isSelectable = true
+            textLabel.maximumNumberOfLines = 0
+            textLabel.lineBreakMode = .byWordWrapping
+            textLabel.frame = NSRect(x: pad, y: cursor, width: innerW, height: p.textH)
+            content.addSubview(textLabel)
+            cursor += p.textH
+
+            if p.header != nil || p.popup != nil {
+                let rowH = max(p.header?.frame.height ?? 0, p.popup != nil ? 22 : 0)
+                let base = cursor + 6
+                if let h = p.header {
+                    h.frame.origin = NSPoint(x: pad, y: base + (rowH - h.frame.height) / 2)
+                    content.addSubview(h)
+                }
+                if let pb = p.popup {
+                    pb.frame.origin = NSPoint(x: pad + innerW - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
+                    content.addSubview(pb)
+                }
+                cursor += 6 + rowH
             }
-            if let p = langPopup {
-                p.frame.origin = NSPoint(x: pad + innerW - p.frame.width, y: base + (rowH - p.frame.height) / 2)
-                content.addSubview(p)
+
+            if i > 0 {
+                let line = NSBox(frame: NSRect(x: pad, y: cursor + 7, width: innerW, height: 1))
+                line.boxType = .separator
+                content.addSubview(line)
+                cursor += 15
             }
-            cursor += 6 + rowH
         }
 
         let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
         content.frame = NSRect(origin: .zero, size: size)
 
-        let p = FloatingPanel(contentRect: content.frame,
-                              styleMask: [.borderless, .nonactivatingPanel],
-                              backing: .buffered, defer: false)
-        p.contentView = content
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        p.level = .floating
-        p.isReleasedWhenClosed = false
-        p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let panel = FloatingPanel(contentRect: content.frame,
+                                  styleMask: [.borderless, .nonactivatingPanel],
+                                  backing: .buffered, defer: false)
+        panel.contentView = content
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         var origin = NSPoint(x: point.x + 8, y: point.y - size.height - 16)
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main {
@@ -181,9 +244,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
             origin.x = min(max(origin.x, v.minX + 4), v.maxX - size.width - 4)
             origin.y = min(max(origin.y, v.minY + 4), v.maxY - size.height - 4)
         }
-        p.setFrameOrigin(origin)
-        p.orderFrontRegardless()
-        panel = p
+        panel.setFrameOrigin(origin)
+        panel.orderFrontRegardless()
+        self.panel = panel
 
         // Dismiss when the user clicks anywhere outside the popup.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -191,38 +254,32 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func close() {
-        synth.stopSpeaking(at: .immediate)
-        panel?.orderOut(nil)
-        panel = nil
-        if let g = globalMonitor {
-            NSEvent.removeMonitor(g)
-            globalMonitor = nil
-        }
-    }
-
     // MARK: Actions
 
-    @objc private func copyTapped() {
+    @objc private func copyTapped(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < sections.count else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(currentText, forType: .string)
+        pb.setString(sections[sender.tag].text, forType: .string)
         onCopied?()
-        copyButton?.title = "Copied ✓"
+        sender.title = "Copied ✓"
     }
 
     @objc private func languageChanged(_ sender: NSPopUpButton) {
         let idx = sender.indexOfSelectedItem
+        let section = sender.tag
         guard idx >= 0, idx < Languages.all.count else { return }
         let code = Languages.all[idx].code
         // Run on the next turn: the callback replaces this popup, which must not happen inside its own action.
         DispatchQueue.main.async { [weak self] in
-            self?.onLanguageChange?(code)
+            self?.onLanguageChange?(section, code)
         }
     }
 
-    @objc private func speakTranslationTapped() {
-        toggleSpeech(text: currentText, lang: speechLang, button: speakButton)
+    @objc private func speakTapped(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < sections.count else { return }
+        let sec = sections[sender.tag]
+        toggleSpeech(text: sec.text, lang: sec.speech, button: sender)
     }
 
     @objc private func speakOriginalTapped() {
@@ -243,7 +300,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func resetSpeechTitles() {
-        speakButton?.title = speakIdle
+        for b in speakButtons { b.title = speakIdle }
         originalButton?.title = originalIdle
     }
 
