@@ -162,14 +162,19 @@ final class SettingsWindowController: NSWindowController {
             current: { speeds.firstIndex(where: { abs(Settings.copyWindow - $0.1) < 0.01 }) ?? 1 },
             set: { if $0 >= 0 && $0 < speeds.count { Settings.copyWindow = speeds[$0].1 } }), y: top - 210, in: page)
 
+        let positions = ["Follow the mouse", "Stay where I put it"]
+        row("Popup position", optionPopup(positions,
+            current: { Settings.pinPopup ? 1 : 0 },
+            set: { Settings.pinPopup = ($0 == 1) }), y: top - 245, in: page)
+
         let alt = checkbox("Show alternative translations for words",
                            get: { Settings.showAlternatives }, set: { Settings.showAlternatives = $0 })
-        alt.frame = NSRect(x: 190, y: top - 255, width: 280, height: 20)
+        alt.frame = NSRect(x: 190, y: top - 290, width: 280, height: 20)
         page.addSubview(alt)
 
         let hist = checkbox("Save translation history",
                             get: { Settings.saveHistory }, set: { Settings.saveHistory = $0 })
-        hist.frame = NSRect(x: 190, y: top - 283, width: 280, height: 20)
+        hist.frame = NSRect(x: 190, y: top - 318, width: 280, height: 20)
         page.addSubview(hist)
 
         let login = checkbox("Launch at login",
@@ -185,17 +190,23 @@ final class SettingsWindowController: NSWindowController {
                                      NSSound.beep()
                                  }
                              })
-        login.frame = NSRect(x: 190, y: top - 311, width: 280, height: 20)
+        login.frame = NSRect(x: 190, y: top - 346, width: 280, height: 20)
         page.addSubview(login)
 
         let clear = NSButton(title: "Clear history", target: nil, action: nil)
         clear.bezelStyle = .rounded
-        clear.frame = NSRect(x: 190, y: top - 355, width: 130, height: 28)
+        clear.frame = NSRect(x: 190, y: top - 392, width: 130, height: 28)
         bag.bind(clear) { [weak self] in
             History.clear()
             self?.onChange?()
         }
         page.addSubview(clear)
+
+        let resetSize = NSButton(title: "Reset popup size", target: nil, action: nil)
+        resetSize.bezelStyle = .rounded
+        resetSize.frame = NSRect(x: 326, y: top - 392, width: 138, height: 28)
+        bag.bind(resetSize) { Settings.popupScale = 1 }
+        page.addSubview(resetSize)
     }
 
     private func buildVoice(_ page: NSView) {
