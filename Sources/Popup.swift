@@ -12,6 +12,8 @@ struct PopupSection {
     let text: String
     let speech: String?      // BCP-47 code for text-to-speech, nil if no voice
     let targetCode: String
+    var controls: Bool = true    // Copy / Hear buttons
+    var compact: Bool = false    // slightly smaller text (used for explanations)
 }
 
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
@@ -19,6 +21,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     var onCopied: (() -> Void)?
     /// Called with (section index, language code) when the user picks another language for a section.
     var onLanguageChange: ((Int, String) -> Void)?
+    /// Called when the user asks for a grammar explanation or word details.
+    var onExplain: ((ExplainKind) -> Void)?
+    var isShowing: Bool { panel != nil }
 
     private var panel: NSPanel?
     private var globalMonitor: Any?
@@ -54,8 +59,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     /// One or more translations, each with its own buttons and language switcher.
-    func show(sections: [PopupSection], original: String, originalSpeech: String?, near point: NSPoint) {
-        display(sections: sections, controls: true, original: original, originalSpeech: originalSpeech, near: point)
+    func show(sections: [PopupSection], original: String, originalSpeech: String?, near point: NSPoint,
+              extra: PopupSection? = nil, wordMode: Bool = false) {
+        let all = extra.map { sections + [$0] } ?? sections
+        display(sections: all, controls: true, original: original, originalSpeech: originalSpeech,
+                near: point, wordMode: wordMode)
     }
 
     func close() {
@@ -93,7 +101,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     private func display(sections newSections: [PopupSection], controls: Bool, original: String,
-                         originalSpeech: String?, near point: NSPoint) {
+                         originalSpeech: String?, near point: NSPoint, wordMode: Bool = false) {
         close()
         sections = newSections
         originalText = original
@@ -114,7 +122,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             para.alignment = isRTL ? .right : .left
             para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
             let attr = NSAttributedString(string: sec.text, attributes: [
-                .font: NSFont.systemFont(ofSize: fontSize),
+                .font: NSFont.systemFont(ofSize: sec.compact ? fontSize * 0.85 : fontSize),
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: para
             ])
@@ -146,7 +154,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 part.popup = pb
             }
 
-            if controls {
+            if controls && sec.controls {
                 let c = makeButton("Copy", #selector(copyTapped(_:)))
                 c.tag = i
                 part.copy = c
@@ -160,16 +168,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             parts.append(part)
         }
 
-        var origBtn: NSButton?
+        // Bottom row: hear the original, explain grammar, word details (single words only).
+        var bottomButtons: [NSButton] = []
         if controls && !original.isEmpty {
             let o = makeButton(originalIdle, #selector(speakOriginalTapped))
             o.isEnabled = Settings.ttsEngine != .system
                 || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
-            origBtn = o
             originalButton = o
+            bottomButtons.append(o)
+
+            bottomButtons.append(makeButton("Explain grammar", #selector(explainGrammarTapped)))
+            if wordMode {
+                bottomButtons.append(makeButton("Word details", #selector(wordDetailsTapped)))
+            }
         }
 
-        let btnH = max(22, parts.first?.copy?.frame.height ?? 0, origBtn?.frame.height ?? 0)
+        let btnH = max(22, parts.first?.copy?.frame.height ?? 0, bottomButtons.first?.frame.height ?? 0)
 
         // 2) Width of the content.
         var innerW: CGFloat = 160 * scale
@@ -178,7 +192,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             let topW = (p.header?.frame.width ?? 0) + (p.popup.map { $0.frame.width + 8 } ?? 0)
             innerW = max(innerW, p.textW, buttonsW, topW)
         }
-        innerW = max(innerW, origBtn?.frame.width ?? 0)
+        let bottomW = bottomButtons.reduce(CGFloat(0)) { $0 + $1.frame.width }
+            + CGFloat(max(bottomButtons.count - 1, 0)) * 6
+        innerW = max(innerW, bottomW)
 
         // 3) Place everything, bottom-up (AppKit origin is bottom-left).
         let content = NSVisualEffectView(frame: .zero)
@@ -189,9 +205,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.layer?.masksToBounds = true
 
         var cursor = pad
-        if let o = origBtn {
-            o.frame.origin = NSPoint(x: pad, y: cursor)
-            content.addSubview(o)
+        if !bottomButtons.isEmpty {
+            var x = pad
+            for b in bottomButtons {
+                b.frame.origin = NSPoint(x: x, y: cursor)
+                content.addSubview(b)
+                x += b.frame.width + 6
+            }
             cursor += btnH + 10
         }
 
@@ -292,6 +312,17 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         guard sender.tag >= 0, sender.tag < sections.count else { return }
         let sec = sections[sender.tag]
         toggleSpeech(text: sec.text, lang: sec.speech, button: sender)
+    }
+
+    @objc private func explainGrammarTapped() { requestExplain(.grammar) }
+
+    @objc private func wordDetailsTapped() { requestExplain(.word) }
+
+    private func requestExplain(_ kind: ExplainKind) {
+        // Next turn: the callback replaces this popup, which must not happen inside its own button action.
+        DispatchQueue.main.async { [weak self] in
+            self?.onExplain?(kind)
+        }
     }
 
     @objc private func speakOriginalTapped() {
