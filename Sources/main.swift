@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastOriginal = ""
     private var lastPoint = NSPoint.zero
     private var lastResults: [TranslationResult] = []
+    private var lastExtra: PopupSection?
     private let previewSynth = AVSpeechSynthesizer()
 
     // MARK: Launch
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         popup.onCopied = { [weak self] in self?.resetDetection() }
         popup.onLanguageChange = { [weak self] index, code in self?.retranslate(index: index, to: code) }
+        popup.onExplain = { [weak self] kind in self?.explain(kind) }
         lastChangeCount = pasteboard.changeCount
 
         // Cmd+C twice = the clipboard changes twice within a short time.
@@ -103,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let point = NSEvent.mouseLocation
         lastOriginal = text
         lastPoint = point
+        lastExtra = nil
         popup.showLoading(near: point)
         Task { @MainActor in
             do {
@@ -129,7 +132,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode)
         }
         popup.show(sections: sections, original: original,
-                   originalSpeech: Languages.speech(for: results.first?.sourceCode ?? ""), near: point)
+                   originalSpeech: Languages.speech(for: results.first?.sourceCode ?? ""), near: point,
+                   extra: lastExtra, wordMode: isSingleWord(original))
+    }
+
+    private func isSingleWord(_ s: String) -> Bool {
+        let t = s.trimmed
+        return !t.isEmpty
+            && t.count <= 40
+            && t.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
+            && t.rangeOfCharacter(from: .letters) != nil
+    }
+
+    /// Grammar explanation or word details, shown inside the popup below the translations.
+    private func explain(_ kind: ExplainKind) {
+        let text = lastOriginal
+        guard !text.isEmpty, !lastResults.isEmpty else { return }
+        let title = kind == .grammar ? "Grammar explanation" : "Word details"
+        lastExtra = PopupSection(header: title, text: "…", speech: nil, targetCode: "",
+                                 controls: false, compact: true)
+        present(lastResults, original: text, near: lastPoint)
+        Task { @MainActor in
+            let answer: String
+            do {
+                answer = try await Explainer.explain(text, kind: kind)
+            } catch {
+                answer = error.localizedDescription
+            }
+            // Ignore the answer if the popup was dismissed or a new text was copied meanwhile.
+            guard self.popup.isShowing, text == self.lastOriginal else { return }
+            self.lastExtra = PopupSection(header: title, text: answer, speech: nil, targetCode: "",
+                                          controls: false, compact: true)
+            self.present(self.lastResults, original: text, near: self.lastPoint)
+        }
     }
 
     /// Called when the user picks another language for one of the translations inside the popup.
@@ -291,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.lastOriginal = h.source
                     self.lastPoint = point
                     self.lastResults = [r]
+                    self.lastExtra = nil
                     self.present([r], original: h.source, near: point)
                 }
                 it.toolTip = h.source
