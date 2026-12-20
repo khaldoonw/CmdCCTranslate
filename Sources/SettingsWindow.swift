@@ -26,7 +26,7 @@ final class SettingsWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private func buildUI(in view: NSView) {
-        let note = NSTextField(labelWithString: "API keys are stored in your Mac's Keychain.")
+        let note = NSTextField(labelWithString: "API keys are stored only on this Mac, in a private file in your user folder.")
         note.textColor = NSColor.secondaryLabelColor
         note.frame = NSRect(x: 20, y: 582, width: 440, height: 18)
         view.addSubview(note)
