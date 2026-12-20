@@ -1,22 +1,20 @@
-# This workflow will build a Swift project
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-swift
-
-name: Swift
+name: Build Mac app
 
 on:
+  workflow_dispatch:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [main]
 
 jobs:
   build:
-
-    runs-on: macos-latest
-
+    runs-on: macos-14
     steps:
-    - uses: actions/checkout@v4
-    - name: Build
-      run: swift build -v
-    - name: Run tests
-      run: swift test -v
+      - uses: actions/checkout@v4
+      - name: Build app
+        run: bash build-app.sh
+      - name: Zip app
+        run: ditto -c -k --keepParent CmdCCTranslate.app CmdCCTranslate.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CmdCCTranslate
+          path: CmdCCTranslate.zip
