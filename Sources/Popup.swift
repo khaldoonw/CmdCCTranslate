@@ -14,7 +14,7 @@ struct PopupSection {
     let targetCode: String
 }
 
-final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
+final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     /// Called after a Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
     var onCopied: (() -> Void)?
     /// Called with (section index, language code) when the user picks another language for a section.
@@ -28,6 +28,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private var speakButtons: [NSButton] = []
     private var originalButton: NSButton?
+    private var player: AVAudioPlayer?
+    private var speechTask: Task<Void, Never>?
+    private var audioCache: [String: Data] = [:]
 
     private let speakIdle = "Hear"
     private let originalIdle = "Hear original"
@@ -56,7 +59,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func close() {
-        synth.stopSpeaking(at: .immediate)
+        stopAllSpeech()
         panel?.orderOut(nil)
         panel = nil
         speakButtons = []
@@ -149,7 +152,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
                 part.copy = c
                 let s = makeButton(speakIdle, #selector(speakTapped(_:)))
                 s.tag = i
-                s.isEnabled = sec.speech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
+                s.isEnabled = Settings.ttsEngine != .system
+                || (sec.speech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
                 part.speak = s
                 speakButtons.append(s)
             }
@@ -159,7 +163,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         var origBtn: NSButton?
         if controls && !original.isEmpty {
             let o = makeButton(originalIdle, #selector(speakOriginalTapped))
-            o.isEnabled = originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false
+            o.isEnabled = Settings.ttsEngine != .system
+                || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
             origBtn = o
             originalButton = o
         }
@@ -293,13 +298,70 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         toggleSpeech(text: originalText, lang: originalSpeechLang, button: originalButton)
     }
 
+    private var isSpeechActive: Bool {
+        synth.isSpeaking || (player?.isPlaying ?? false) || speechTask != nil
+    }
+
+    private func stopAllSpeech() {
+        synth.stopSpeaking(at: .immediate)
+        player?.stop()
+        player = nil
+        speechTask?.cancel()
+        speechTask = nil
+    }
+
+    private func speakWithCloud(text: String, button: NSButton?) {
+        button?.title = "Loading…"
+        speechTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            do {
+                let engine = Settings.ttsEngine
+                let cacheKey: String
+                if engine == .openai {
+                    cacheKey = "openai|\(Settings.openAIVoice)|\(Settings.openAISpeechModel)|\(text)"
+                } else {
+                    cacheKey = "eleven|\(Settings.elevenVoiceID)|\(Settings.elevenModel)|\(text)"
+                }
+                let data: Data
+                if let cached = self.audioCache[cacheKey] {
+                    data = cached
+                } else {
+                    if engine == .openai {
+                        data = try await OpenAISpeech.synthesize(text)
+                    } else {
+                        data = try await ElevenLabs.synthesize(text)
+                    }
+                    if self.audioCache.count > 20 { self.audioCache.removeAll() }
+                    self.audioCache[cacheKey] = data
+                }
+                if Task.isCancelled { return }
+                let p = try AVAudioPlayer(data: data)
+                p.delegate = self
+                self.player = p
+                self.speechTask = nil
+                p.play()
+                button?.title = "Stop"
+            } catch {
+                if Task.isCancelled { return }
+                self.speechTask = nil
+                self.resetSpeechTitles()
+                button?.title = "Voice error"
+                button?.toolTip = error.localizedDescription
+            }
+        }
+    }
+
     private func toggleSpeech(text: String, lang: String?, button: NSButton?) {
-        if synth.isSpeaking {
-            synth.stopSpeaking(at: .immediate)
+        if isSpeechActive {
+            stopAllSpeech()
             resetSpeechTitles()
             return
         }
         guard !text.isEmpty else { return }
+        if Settings.ttsEngine != .system {
+            speakWithCloud(text: text, button: button)
+            return
+        }
         let u = AVSpeechUtterance(string: text)
         u.rate = Settings.speechRate
         if let lang = lang {
@@ -326,6 +388,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        resetSpeechTitles()
+    }
+
+    // MARK: AVAudioPlayerDelegate
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        self.player = nil
         resetSpeechTitles()
     }
 }
