@@ -394,17 +394,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        menu.addItem(item("Launch at login", checked: SMAppService.mainApp.status == .enabled) { [weak self] in
-            do {
-                if SMAppService.mainApp.status == .enabled {
-                    try SMAppService.mainApp.unregister()
-                } else {
-                    try SMAppService.mainApp.register()
-                }
-            } catch {
-                self?.popup.show(header: "Launch at login", text: error.localizedDescription,
-                                 speech: nil, near: NSEvent.mouseLocation)
-            }
+        menu.addItem(item("Launch at login", checked: LoginItem.isOn) {
+            LoginItem.set(!LoginItem.isOn)
         })
 
         let settingsItem = item("Settings…") { [weak self] in self?.openSettings() }
