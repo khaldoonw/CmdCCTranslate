@@ -222,7 +222,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(s.0, checked: abs(Settings.fontSize - s.1) < 0.5) { Settings.fontSize = s.1 }
         }))
 
-        // Voice per language
+        // Voice engine (system voices or ElevenLabs)
+        menu.addItem(submenu("Voice engine", [
+            item("System voices (free)", checked: Settings.ttsEngine == .system) { Settings.ttsEngine = .system },
+            item("OpenAI (natural, needs API key)", checked: Settings.ttsEngine == .openai) { Settings.ttsEngine = .openai },
+            item("ElevenLabs (natural, needs API key)", checked: Settings.ttsEngine == .elevenlabs) { Settings.ttsEngine = .elevenlabs }
+        ]))
+
+        // Voice per language (system voices)
         var voiceMenus: [NSMenuItem] = []
         for l in Languages.all where !l.speech.isEmpty {
             let voices = AVSpeechSynthesisVoice.speechVoices()
