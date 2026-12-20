@@ -3,6 +3,7 @@ import Foundation
 struct TranslationResult {
     let text: String
     let sourceName: String   // may be empty if unknown
+    let sourceCode: String   // may be empty if unknown
     let targetName: String
     let targetCode: String
 }
@@ -16,19 +17,21 @@ enum Translator {
 
     // MARK: Entry point
 
-    static func translate(_ input: String) async throws -> TranslationResult {
+    /// `targetOverride` is used when the user picks another language inside the popup.
+    static func translate(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
         let engine = Settings.engine
-        let target = Settings.targetLang
+        let target = targetOverride ?? Settings.targetLang
         let fallback = Settings.fallbackLang
         let from = Settings.sourceLang
 
         switch engine {
         case .openai, .claude:
-            return try await llm(engine, input)
+            return try await llm(engine, input, targetCode: target, allowFallback: targetOverride == nil)
         case .google, .deepl:
             var r = try await classic(engine, input, from: from, to: target)
             // Text already in the target language -> translate to the fallback language instead.
             if from == "auto",
+               targetOverride == nil,
                !r.detected.isEmpty,
                Languages.baseCode(r.detected) == Languages.baseCode(target),
                Languages.baseCode(fallback) != Languages.baseCode(target) {
@@ -65,7 +68,8 @@ enum Translator {
         } else {
             src = from == "auto" ? "" : Languages.name(for: from)
         }
-        let result = TranslationResult(text: pair.text, sourceName: src,
+        let srcCode = pair.detected.isEmpty ? (from == "auto" ? "" : from) : pair.detected
+        let result = TranslationResult(text: pair.text, sourceName: src, sourceCode: srcCode,
                                        targetName: Languages.name(for: to), targetCode: to)
         return (result, pair.detected)
     }
@@ -131,11 +135,13 @@ enum Translator {
 
     // MARK: OpenAI / Claude
 
-    private static func systemPrompt() -> String {
-        let target = Languages.name(for: Settings.targetLang)
+    private static func systemPrompt(targetCode: String, allowFallback: Bool) -> String {
+        let target = Languages.name(for: targetCode)
         let fallback = Languages.name(for: Settings.fallbackLang)
         var s = "You are a translation engine. Translate the user's text into \(target). "
-        s += "If the text is already written in \(target), translate it into \(fallback) instead. "
+        if allowFallback {
+            s += "If the text is already written in \(target), translate it into \(fallback) instead. "
+        }
         if Settings.sourceLang != "auto" {
             s += "The source language is \(Languages.name(for: Settings.sourceLang)). "
         }
@@ -147,8 +153,9 @@ enum Translator {
         return s
     }
 
-    private static func llm(_ engine: Engine, _ input: String) async throws -> TranslationResult {
-        let system = systemPrompt()
+    private static func llm(_ engine: Engine, _ input: String, targetCode: String, allowFallback: Bool)
+        async throws -> TranslationResult {
+        let system = systemPrompt(targetCode: targetCode, allowFallback: allowFallback)
         let text = String(input.prefix(4000))
         let raw: String
         if engine == .openai {
@@ -156,14 +163,14 @@ enum Translator {
         } else {
             raw = try await claudeCall(system: system, user: text)
         }
-        return parseLLM(raw)
+        return parseLLM(raw, targetCode: targetCode)
     }
 
-    private static func parseLLM(_ raw: String) -> TranslationResult {
+    private static func parseLLM(_ raw: String, targetCode: String) -> TranslationResult {
         let whole = raw.trimmed
         var lines = whole.components(separatedBy: "\n")
         var src = ""
-        var tgt = Languages.name(for: Settings.targetLang)
+        var tgt = Languages.name(for: targetCode)
         if let first = lines.first, first.uppercased().hasPrefix("LANG:") {
             let parts = first.dropFirst(5).split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             if parts.count > 0 { src = parts[0] }
@@ -171,8 +178,10 @@ enum Translator {
             lines.removeFirst()
         }
         let body = lines.joined(separator: "\n").trimmed
-        let code = Languages.code(forName: tgt) ?? Settings.targetLang
-        return TranslationResult(text: body.isEmpty ? whole : body, sourceName: src, targetName: tgt, targetCode: code)
+        let code = Languages.code(forName: tgt) ?? targetCode
+        let srcCode = Languages.code(forName: src) ?? ""
+        return TranslationResult(text: body.isEmpty ? whole : body, sourceName: src, sourceCode: srcCode,
+                                 targetName: tgt, targetCode: code)
     }
 
     private static func openaiCall(system: String, user: String) async throws -> String {
