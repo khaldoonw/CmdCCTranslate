@@ -15,7 +15,26 @@ struct EngineError: LocalizedError {
 
 enum Translator {
 
-    // MARK: Entry point
+    // MARK: Entry points
+
+    /// Translates into the main language and, if set, into the second language as well.
+    /// A translation is skipped when the text is already written in that language.
+    static func translateAll(_ input: String) async throws -> [TranslationResult] {
+        let target = Settings.targetLang
+        let second = Settings.secondLang
+        guard !second.isEmpty, Languages.baseCode(second) != Languages.baseCode(target) else {
+            return [try await translate(input)]
+        }
+        async let first = translate(input, targetOverride: target)
+        async let other = translate(input, targetOverride: second)
+        let a = try await first
+        let b = try await other
+        let all = [a, b]
+        let kept = all.filter { r in
+            r.sourceCode.isEmpty || Languages.baseCode(r.sourceCode) != Languages.baseCode(r.targetCode)
+        }
+        return kept.isEmpty ? [a] : kept
+    }
 
     /// `targetOverride` is used when the user picks another language inside the popup.
     static func translate(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
