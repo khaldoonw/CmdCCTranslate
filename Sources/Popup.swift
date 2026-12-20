@@ -29,6 +29,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private var panel: NSPanel?
     private var scaledContent: NSView?     // the popup content; it is scaled when the user resizes the popup
     private var baseSize = NSSize.zero     // size the content was laid out at
+    private var isConfiguring = false      // true while the popup is being built / positioned by the app
     private var globalMonitor: Any?
     private var sections: [PopupSection] = []
     private var originalText = ""
@@ -308,6 +309,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         strip.layer?.cornerRadius = 2
         content.addSubview(strip)
 
+        isConfiguring = true
+        // The popup opens at the size the user last gave it (content is scaled, not re-laid out).
+        let scale = CGFloat(Settings.popupScale)
+        let shown = NSSize(width: size.width * scale, height: size.height * scale)
+        content.frame = NSRect(origin: .zero, size: shown)
+        content.setBoundsSize(size)
+
         let panel = FloatingPanel(contentRect: content.frame,
                                   styleMask: [.borderless, .nonactivatingPanel, .resizable],
                                   backing: .buffered, defer: false)
@@ -316,6 +324,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         host.addSubview(content)
         panel.contentView = host
         panel.delegate = self
+        panel.isMovableByWindowBackground = true   // drag it anywhere
         panel.contentAspectRatio = size
         panel.contentMinSize = NSSize(width: size.width * 0.6, height: size.height * 0.6)
         panel.contentMaxSize = NSSize(width: size.width * 3, height: size.height * 3)
@@ -329,15 +338,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        var origin = NSPoint(x: point.x + 8, y: point.y - size.height - 16)
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main {
+        // Either where the user left it last, or next to the mouse.
+        var anchor = point
+        var origin = NSPoint(x: point.x + 8, y: point.y - shown.height - 16)
+        if Settings.pinPopup, let tl = Settings.pinnedTopLeft {
+            anchor = tl
+            origin = NSPoint(x: tl.x, y: tl.y - shown.height)
+        }
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(anchor, $0.frame, false) }) ?? NSScreen.main {
             let v = screen.visibleFrame
-            origin.x = min(max(origin.x, v.minX + 4), v.maxX - size.width - 4)
-            origin.y = min(max(origin.y, v.minY + 4), v.maxY - size.height - 4)
+            origin.x = min(max(origin.x, v.minX + 4), v.maxX - shown.width - 4)
+            origin.y = min(max(origin.y, v.minY + 4), v.maxY - shown.height - 4)
         }
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         self.panel = panel
+        isConfiguring = false
 
         // Dismiss when the user clicks anywhere outside the popup.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -365,6 +381,14 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.frame = host.bounds
         content.setBoundsSize(baseSize)
         panel?.invalidateShadow()
+        // Remember the size the user chose, so the next popups open at the same size.
+        if !isConfiguring { Settings.popupScale = Double(host.bounds.width / baseSize.width) }
+    }
+
+    /// Remember where the user dropped the popup (used when "stay where I put it" is on).
+    func windowDidMove(_ notification: Notification) {
+        guard !isConfiguring, let p = panel else { return }
+        Settings.pinnedTopLeft = NSPoint(x: p.frame.minX, y: p.frame.maxY)
     }
 
     // MARK: Actions
