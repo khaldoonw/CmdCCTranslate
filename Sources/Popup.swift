@@ -382,7 +382,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 case .google:
                     cacheKey = "google|\(code)|\(text)"
                 default:
-                    cacheKey = "eleven|\(Settings.elevenVoiceID)|\(Settings.elevenModel)|\(text)"
+                    cacheKey = "system|\(text)"
                 }
                 let data: Data
                 if let cached = self.audioCache[cacheKey] {
@@ -395,7 +395,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                         if code.isEmpty { throw EngineError(message: "No Google voice for this language.") }
                         data = try await GoogleSpeech.synthesize(text, languageCode: code)
                     default:
-                        data = try await ElevenLabs.synthesize(text)
+                        throw EngineError(message: "Choose a cloud voice engine in the menu.")
                     }
                     if self.audioCache.count > 20 { self.audioCache.removeAll() }
                     self.audioCache[cacheKey] = data
