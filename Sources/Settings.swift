@@ -79,6 +79,11 @@ enum Settings {
         get { d.string(forKey: "fallbackLang") ?? "en" }
         set { d.set(newValue, forKey: "fallbackLang") }
     }
+    /// Second language shown together with the first one. Empty string = off.
+    static var secondLang: String {
+        get { d.string(forKey: "secondLang") ?? "en" }
+        set { d.set(newValue, forKey: "secondLang") }
+    }
     static var sourceLang: String {
         get { d.string(forKey: "sourceLang") ?? "auto" }
         set { d.set(newValue, forKey: "sourceLang") }
