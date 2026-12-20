@@ -317,7 +317,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.setBoundsSize(size)
 
         let panel = FloatingPanel(contentRect: content.frame,
-                                  styleMask: [.borderless, .nonactivatingPanel, .resizable],
+                                  styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         // The popup can be resized from its edges and corners; the content is scaled in proportion.
         let host = NSView(frame: content.frame)
@@ -325,9 +325,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         panel.contentView = host
         panel.delegate = self
         panel.isMovableByWindowBackground = true   // drag it anywhere
-        panel.contentAspectRatio = size
-        panel.contentMinSize = NSSize(width: size.width * 0.6, height: size.height * 0.6)
-        panel.contentMaxSize = NSSize(width: size.width * 3, height: size.height * 3)
+        addResizeHandles(to: host)
         baseSize = size
         scaledContent = content
         panel.isOpaque = false
@@ -359,6 +357,53 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             self?.close()
         }
+    }
+
+    /// Invisible grab areas on all edges and corners (resize cursor + proportional resizing).
+    private func addResizeHandles(to host: NSView) {
+        let w = host.bounds.width
+        let hgt = host.bounds.height
+        let t: CGFloat = 7     // thickness of the edge strips
+        let c: CGFloat = 20    // size of the corner squares
+        let specs: [(Int, Int, NSRect, NSView.AutoresizingMask)] = [
+            (-1, 0, NSRect(x: 0, y: c, width: t, height: hgt - 2 * c), [.height, .maxXMargin]),
+            (1, 0, NSRect(x: w - t, y: c, width: t, height: hgt - 2 * c), [.height, .minXMargin]),
+            (0, -1, NSRect(x: c, y: 0, width: w - 2 * c, height: t), [.width, .maxYMargin]),
+            (0, 1, NSRect(x: c, y: hgt - t, width: w - 2 * c, height: t), [.width, .minYMargin]),
+            (-1, -1, NSRect(x: 0, y: 0, width: c, height: c), [.maxXMargin, .maxYMargin]),
+            (1, -1, NSRect(x: w - c, y: 0, width: c, height: c), [.minXMargin, .maxYMargin]),
+            (-1, 1, NSRect(x: 0, y: hgt - c, width: c, height: c), [.maxXMargin, .minYMargin]),
+            (1, 1, NSRect(x: w - c, y: hgt - c, width: c, height: c), [.minXMargin, .minYMargin])
+        ]
+        for (h, v, frame, mask) in specs {
+            let handle = ResizeHandle(h: h, v: v, frame: frame)
+            handle.autoresizingMask = mask
+            handle.onDrag = { [weak self] start, h, v, dx, dy in
+                self?.resizePanel(from: start, h: h, v: v, dx: dx, dy: dy)
+            }
+            host.addSubview(handle)
+        }
+    }
+
+    /// Resizes the popup while keeping its proportions; the opposite side stays where it is.
+    private func resizePanel(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+        guard let panel = panel, baseSize.width > 0, start.width > 0, start.height > 0 else { return }
+        let dw = CGFloat(h) * dx
+        let dh = CGFloat(v) * dy
+        var factor: CGFloat
+        if h != 0 && v != 0 {
+            factor = max((start.width + dw) / start.width, (start.height + dh) / start.height)
+        } else if h != 0 {
+            factor = (start.width + dw) / start.width
+        } else {
+            factor = (start.height + dh) / start.height
+        }
+        let newW = min(max(start.width * factor, baseSize.width * 0.6), baseSize.width * 3)
+        factor = newW / start.width
+        let newH = start.height * factor
+        let x = (h == -1) ? start.maxX - newW : start.minX
+        let y = (v == 1) ? start.minY : start.maxY - newH
+        panel.setFrame(NSRect(x: x, y: y, width: newW, height: newH), display: true)
     }
 
     /// Resizable rounded-rectangle mask for the blurred background.
