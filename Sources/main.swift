@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ServiceManagement
 
 /// Wraps an action so it can be attached to a menu item.
@@ -18,10 +19,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastOriginal = ""
     private var lastPoint = NSPoint.zero
     private var lastResults: [TranslationResult] = []
+    private let previewSynth = AVSpeechSynthesizer()
 
     // MARK: Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Only one copy may run: the newest one closes any older copies.
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.local.cmdcctranslate"
+        for other in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        where other.processIdentifier != myPID {
+            other.terminate()
+        }
+
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -142,6 +152,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Plays a short sample (the voice says its own name) when a voice is picked from the menu.
+    private func previewVoice(_ v: AVSpeechSynthesisVoice) {
+        previewSynth.stopSpeaking(at: .immediate)
+        let u = AVSpeechUtterance(string: v.name)
+        u.voice = v
+        u.rate = Settings.speechRate
+        previewSynth.speak(u)
+    }
+
     // MARK: Menu
 
     private func item(_ title: String, checked: Bool = false, apply: @escaping () -> Void) -> NSMenuItem {
@@ -201,6 +220,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sizes: [(String, CGFloat)] = [("Small", 14), ("Medium", 16), ("Large", 18), ("Extra large", 22), ("Huge", 26)]
         menu.addItem(submenu("Text size", sizes.map { s in
             item(s.0, checked: abs(Settings.fontSize - s.1) < 0.5) { Settings.fontSize = s.1 }
+        }))
+
+        // Voice per language
+        var voiceMenus: [NSMenuItem] = []
+        for l in Languages.all where !l.speech.isEmpty {
+            let voices = AVSpeechSynthesisVoice.speechVoices()
+                .filter { Languages.baseCode($0.language) == l.code }
+                .sorted { $0.name < $1.name }
+            var voiceItems = [item("Default", checked: Settings.voiceID(for: l.code) == nil) {
+                Settings.setVoiceID(nil, for: l.code)
+            }]
+            for v in voices {
+                var quality = ""
+                switch v.quality {
+                case .premium: quality = " (Premium)"
+                case .enhanced: quality = " (Enhanced)"
+                default: break
+                }
+                let title = "\(v.name) – \(v.language)\(quality)"
+                let chosen = Settings.voiceID(for: l.code) == v.identifier
+                voiceItems.append(item(title, checked: chosen) { [weak self] in
+                    Settings.setVoiceID(v.identifier, for: l.code)
+                    self?.previewVoice(v)
+                })
+            }
+            voiceMenus.append(submenu(l.name, voiceItems))
+        }
+        menu.addItem(submenu("Voice", voiceMenus))
+
+        // Speech speed
+        let rates: [(String, Float)] = [("Slow", 0.4), ("Normal", 0.5), ("Fast", 0.6)]
+        menu.addItem(submenu("Speech speed", rates.map { r in
+            item(r.0, checked: abs(Settings.speechRate - r.1) < 0.01) { Settings.speechRate = r.1 }
         }))
 
         // Double-copy speed
