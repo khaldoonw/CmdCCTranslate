@@ -83,7 +83,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     private func makeButton(_ title: String, _ action: Selector) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
-        b.bezelStyle = .rounded
+        b.bezelStyle = .recessed
+        b.showsBorderOnlyWhileMouseInside = false
         let size = Settings.fontSize
         b.controlSize = size / 14 > 1.25 ? .regular : .small
         b.font = NSFont.systemFont(ofSize: max(11, size * 0.75))
@@ -125,7 +126,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             para.alignment = isRTL ? .right : .left
             para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
             let attr = NSAttributedString(string: sec.text, attributes: [
-                .font: NSFont.systemFont(ofSize: sec.compact ? fontSize * 0.85 : fontSize),
+                .font: NSFont.systemFont(ofSize: sec.compact ? fontSize * 0.85 : fontSize * 1.08,
+                                         weight: sec.compact ? .regular : .medium),
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: para
             ])
@@ -155,8 +157,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
 
             if !sec.header.isEmpty {
-                let l = NSTextField(labelWithString: sec.header)
-                l.font = NSFont.systemFont(ofSize: max(11, fontSize * 0.72), weight: .semibold)
+                let l = NSTextField(labelWithString: sec.header.uppercased())
+                l.font = NSFont.systemFont(ofSize: max(11, fontSize * 0.7), weight: .bold)
                 l.textColor = NSColor.controlAccentColor
                 l.sizeToFit()
                 part.header = l
@@ -222,7 +224,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.material = .popover
         content.state = .active
         content.wantsLayer = true
-        content.layer?.cornerRadius = 14
+        content.layer?.cornerRadius = 16
         content.layer?.masksToBounds = true
         content.layer?.borderWidth = 0.5
         content.layer?.borderColor = NSColor.separatorColor.cgColor
@@ -286,6 +288,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
         let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
         content.frame = NSRect(origin: .zero, size: size)
+
+        // Accent strip on the left edge.
+        let strip = NSView(frame: NSRect(x: 0, y: 0, width: 5, height: size.height))
+        strip.wantsLayer = true
+        strip.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        content.addSubview(strip)
 
         let panel = FloatingPanel(contentRect: content.frame,
                                   styleMask: [.borderless, .nonactivatingPanel],
