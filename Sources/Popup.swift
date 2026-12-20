@@ -363,8 +363,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private func addResizeHandles(to host: NSView) {
         let w = host.bounds.width
         let hgt = host.bounds.height
-        let t: CGFloat = 7     // thickness of the edge strips
-        let c: CGFloat = 20    // size of the corner squares
+        let t: CGFloat = 10    // thickness of the edge strips
+        let c: CGFloat = 24    // size of the corner squares
         let specs: [(Int, Int, NSRect, NSView.AutoresizingMask)] = [
             (-1, 0, NSRect(x: 0, y: c, width: t, height: hgt - 2 * c), [.height, .maxXMargin]),
             (1, 0, NSRect(x: w - t, y: c, width: t, height: hgt - 2 * c), [.height, .minXMargin]),
