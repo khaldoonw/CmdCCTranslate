@@ -60,3 +60,74 @@ enum UI {
         return scroll
     }
 }
+
+/// An invisible strip on an edge or corner of the popup. Hovering shows a resize cursor, dragging resizes.
+/// h / v tell which side it is on: h = -1 left, +1 right; v = -1 bottom, +1 top (0 = middle).
+final class ResizeHandle: NSView {
+    let h: Int
+    let v: Int
+    var onDrag: ((_ startFrame: NSRect, _ h: Int, _ v: Int, _ dx: CGFloat, _ dy: CGFloat) -> Void)?
+    private var startFrame = NSRect.zero
+    private var startMouse = NSPoint.zero
+
+    init(h: Int, v: Int, frame: NSRect) {
+        self.h = h
+        self.v = v
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private var resizeCursor: NSCursor {
+        if v == 0 { return NSCursor.resizeLeftRight }
+        if h == 0 { return NSCursor.resizeUpDown }
+        if #available(macOS 15.0, *) {
+            let pos: NSCursor.FrameResizePosition
+            switch (h, v) {
+            case (1, 1): pos = .topRight
+            case (1, -1): pos = .bottomRight
+            case (-1, 1): pos = .topLeft
+            default: pos = .bottomLeft
+            }
+            return NSCursor.frameResize(position: pos, directions: .all)
+        }
+        return NSCursor.crosshair
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        // .activeAlways: the popup never activates the app, so the cursor must change anyway.
+        addTrackingArea(NSTrackingArea(rect: .zero,
+                                       options: [.cursorUpdate, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func cursorUpdate(with event: NSEvent) { resizeCursor.set() }
+
+    override func mouseDown(with event: NSEvent) {
+        startFrame = window?.frame ?? .zero
+        startMouse = NSEvent.mouseLocation
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let m = NSEvent.mouseLocation
+        onDrag?(startFrame, h, v, m.x - startMouse.x, m.y - startMouse.y)
+    }
+
+    /// A small grip in the bottom-right corner shows that the popup can be resized.
+    override func draw(_ dirtyRect: NSRect) {
+        guard h == 1 && v == -1 else { return }
+        NSColor.tertiaryLabelColor.setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1.2
+        for i in 0..<3 {
+            let o = CGFloat(5 + i * 4)
+            path.move(to: NSPoint(x: bounds.maxX - o, y: 4))
+            path.line(to: NSPoint(x: bounds.maxX - 4, y: o))
+        }
+        path.stroke()
+    }
+}
