@@ -1,0 +1,182 @@
+import Foundation
+import Security
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+// MARK: - Languages
+
+struct Language {
+    let name: String
+    let code: String
+    let speech: String   // BCP-47 code for text-to-speech, empty if unsupported
+}
+
+enum Languages {
+    static let all: [Language] = [
+        Language(name: "Arabic", code: "ar", speech: "ar-SA"),
+        Language(name: "English", code: "en", speech: "en-US"),
+        Language(name: "German", code: "de", speech: "de-DE"),
+        Language(name: "French", code: "fr", speech: "fr-FR"),
+        Language(name: "Spanish", code: "es", speech: "es-ES"),
+        Language(name: "Turkish", code: "tr", speech: "tr-TR"),
+        Language(name: "Persian", code: "fa", speech: "fa-IR"),
+        Language(name: "Kurdish (Kurmanji)", code: "ku", speech: "")
+    ]
+
+    static func baseCode(_ code: String) -> String {
+        let lower = code.lowercased()
+        if let first = lower.split(separator: "-").first { return String(first) }
+        return lower
+    }
+
+    static func name(for code: String) -> String {
+        let base = baseCode(code)
+        if let l = all.first(where: { $0.code == base }) { return l.name }
+        return Locale(identifier: "en").localizedString(forLanguageCode: base) ?? code
+    }
+
+    static func code(forName name: String) -> String? {
+        all.first(where: { $0.name.lowercased() == name.lowercased() })?.code
+    }
+
+    static func speech(for code: String) -> String? {
+        let base = baseCode(code)
+        guard let l = all.first(where: { $0.code == base }), !l.speech.isEmpty else { return nil }
+        return l.speech
+    }
+}
+
+// MARK: - Engines
+
+enum Engine: String, CaseIterable {
+    case google, deepl, openai, claude
+
+    var title: String {
+        switch self {
+        case .google: return "Google (free)"
+        case .deepl: return "DeepL (API key)"
+        case .openai: return "OpenAI (API key)"
+        case .claude: return "Claude (API key)"
+        }
+    }
+}
+
+// MARK: - Settings
+
+enum Settings {
+    static let defaultInstructions =
+        "Translate accurately. Use precise medical terminology where relevant. When translating into Arabic, use Modern Standard Arabic (فصحى)."
+
+    private static let d = UserDefaults.standard
+
+    static var targetLang: String {
+        get { d.string(forKey: "targetLang") ?? "ar" }
+        set { d.set(newValue, forKey: "targetLang") }
+    }
+    static var fallbackLang: String {
+        get { d.string(forKey: "fallbackLang") ?? "en" }
+        set { d.set(newValue, forKey: "fallbackLang") }
+    }
+    static var sourceLang: String {
+        get { d.string(forKey: "sourceLang") ?? "auto" }
+        set { d.set(newValue, forKey: "sourceLang") }
+    }
+    static var engine: Engine {
+        get { Engine(rawValue: d.string(forKey: "engine") ?? "") ?? .google }
+        set { d.set(newValue.rawValue, forKey: "engine") }
+    }
+    static var openAIModel: String {
+        get { d.string(forKey: "openAIModel") ?? "gpt-6-luna" }
+        set { d.set(newValue, forKey: "openAIModel") }
+    }
+    static var claudeModel: String {
+        get { d.string(forKey: "claudeModel") ?? "claude-haiku-5-5" }
+        set { d.set(newValue, forKey: "claudeModel") }
+    }
+    static var instructions: String {
+        get { d.string(forKey: "instructions") ?? defaultInstructions }
+        set { d.set(newValue, forKey: "instructions") }
+    }
+    static var saveHistory: Bool {
+        get { (d.object(forKey: "saveHistory") as? Bool) ?? true }
+        set { d.set(newValue, forKey: "saveHistory") }
+    }
+    /// Maximum time between the two Cmd+C presses, in seconds.
+    static var copyWindow: Double {
+        get { let v = d.double(forKey: "copyWindow"); return v == 0 ? 0.6 : v }
+        set { d.set(newValue, forKey: "copyWindow") }
+    }
+}
+
+// MARK: - Keychain (API keys)
+
+enum Keychain {
+    private static let service = "CmdCCTranslate"
+
+    private static func baseQuery(_ account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    static func get(_ account: String) -> String? {
+        var q = baseQuery(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+              let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func set(_ value: String, for account: String) {
+        let base = baseQuery(account)
+        SecItemDelete(base as CFDictionary)
+        if value.isEmpty { return }
+        var add = base
+        add[kSecValueData as String] = Data(value.utf8)
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
+// MARK: - History
+
+struct HistoryItem: Codable {
+    let source: String
+    let translation: String
+    let from: String
+    let to: String
+    let date: Date
+}
+
+enum History {
+    private static let key = "history"
+    private static let limit = 30
+
+    static func load() -> [HistoryItem] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([HistoryItem].self, from: data) else { return [] }
+        return items
+    }
+
+    private static func save(_ items: [HistoryItem]) {
+        if let data = try? JSONEncoder().encode(items) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    static func add(_ item: HistoryItem) {
+        var items = load()
+        items.insert(item, at: 0)
+        if items.count > limit { items = Array(items.prefix(limit)) }
+        save(items)
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
