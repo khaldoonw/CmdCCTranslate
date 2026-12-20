@@ -203,7 +203,7 @@ enum Translator {
                                  targetName: tgt, targetCode: code)
     }
 
-    private static func openaiCall(system: String, user: String) async throws -> String {
+    static func openaiCall(system: String, user: String) async throws -> String {
         guard let key = Keychain.get("openai"), !key.isEmpty else {
             throw EngineError(message: "Add your OpenAI API key in Settings.")
         }
@@ -233,7 +233,7 @@ enum Translator {
         return content
     }
 
-    private static func claudeCall(system: String, user: String) async throws -> String {
+    static func claudeCall(system: String, user: String) async throws -> String {
         guard let key = Keychain.get("claude"), !key.isEmpty else {
             throw EngineError(message: "Add your Claude API key in Settings.")
         }
