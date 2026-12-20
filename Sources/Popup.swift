@@ -14,6 +14,7 @@ struct PopupSection {
     let targetCode: String
     var controls: Bool = true    // Copy / Hear buttons
     var compact: Bool = false    // slightly smaller text (used for explanations)
+    var note: String = ""        // secondary text under the translation (alternatives)
 }
 
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
@@ -98,6 +99,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         var popup: NSPopUpButton?
         var copy: NSButton?
         var speak: NSButton?
+        var note: NSTextField? = nil
+        var noteH: CGFloat = 0
     }
 
     private func display(sections newSections: [PopupSection], controls: Bool, original: String,
@@ -132,6 +135,24 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                              textW: max(min(maxW, ceil(bounds.width) + 8), 160),
                              textH: ceil(bounds.height) + 4,
                              header: nil, popup: nil, copy: nil, speak: nil)
+
+            if !sec.note.isEmpty {
+                let noteAttr = NSAttributedString(string: sec.note, attributes: [
+                    .font: smallFont,
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .paragraphStyle: para
+                ])
+                let nb = noteAttr.boundingRect(with: NSSize(width: maxW, height: 10000),
+                                               options: [.usesLineFragmentOrigin, .usesFontLeading])
+                let nl = NSTextField(wrappingLabelWithString: sec.note)
+                nl.attributedStringValue = noteAttr
+                nl.isSelectable = true
+                nl.maximumNumberOfLines = 0
+                nl.lineBreakMode = .byWordWrapping
+                part.note = nl
+                part.noteH = ceil(nb.height) + 4
+                part.textW = max(part.textW, min(maxW, ceil(nb.width) + 8))
+            }
 
             if !sec.header.isEmpty {
                 let l = NSTextField(labelWithString: sec.header)
@@ -222,6 +243,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 content.addSubview(c)
                 content.addSubview(s)
                 cursor += btnH + 8
+            }
+
+            if let n = p.note {
+                n.frame = NSRect(x: pad, y: cursor, width: innerW, height: p.noteH)
+                content.addSubview(n)
+                cursor += p.noteH + 2
             }
 
             let textLabel = NSTextField(wrappingLabelWithString: newSections[i].text)
