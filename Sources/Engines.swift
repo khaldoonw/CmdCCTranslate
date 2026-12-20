@@ -6,6 +6,7 @@ struct TranslationResult {
     let sourceCode: String   // may be empty if unknown
     let targetName: String
     let targetCode: String
+    var alternatives: String = ""   // alternative translations for short inputs
 }
 
 struct EngineError: LocalizedError {
@@ -36,8 +37,17 @@ enum Translator {
         return kept.isEmpty ? [a] : kept
     }
 
-    /// `targetOverride` is used when the user picks another language inside the popup.
+    /// Translates and, for short inputs, adds alternative translations (a failure there is ignored).
     static func translate(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
+        var r = try await translateCore(input, targetOverride: targetOverride)
+        if Settings.showAlternatives && Alternatives.isShort(input) {
+            r.alternatives = (try? await Alternatives.fetch(input, to: r.targetCode, excluding: r.text)) ?? ""
+        }
+        return r
+    }
+
+    /// `targetOverride` is used when the user picks another language inside the popup.
+    private static func translateCore(_ input: String, targetOverride: String? = nil) async throws -> TranslationResult {
         let engine = Settings.engine
         let target = targetOverride ?? Settings.targetLang
         let fallback = Settings.fallbackLang
