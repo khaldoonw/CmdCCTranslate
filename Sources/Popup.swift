@@ -114,7 +114,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let scale = fontSize / 14
         let smallFont = NSFont.systemFont(ofSize: max(11, fontSize * 0.75))
         let controlSize: NSControl.ControlSize = scale > 1.25 ? .regular : .small
-        let pad: CGFloat = 14
+        let pad: CGFloat = 16
         let maxW: CGFloat = 380 * scale
 
         // 1) Build the views of every section.
@@ -156,8 +156,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
             if !sec.header.isEmpty {
                 let l = NSTextField(labelWithString: sec.header)
-                l.font = smallFont
-                l.textColor = NSColor.secondaryLabelColor
+                l.font = NSFont.systemFont(ofSize: max(11, fontSize * 0.72), weight: .semibold)
+                l.textColor = NSColor.controlAccentColor
                 l.sizeToFit()
                 part.header = l
             }
@@ -222,8 +222,10 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.material = .popover
         content.state = .active
         content.wantsLayer = true
-        content.layer?.cornerRadius = 10
+        content.layer?.cornerRadius = 14
         content.layer?.masksToBounds = true
+        content.layer?.borderWidth = 0.5
+        content.layer?.borderColor = NSColor.separatorColor.cgColor
 
         var cursor = pad
         if !bottomButtons.isEmpty {
