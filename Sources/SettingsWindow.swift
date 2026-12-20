@@ -178,18 +178,8 @@ final class SettingsWindowController: NSWindowController {
         page.addSubview(hist)
 
         let login = checkbox("Launch at login",
-                             get: { SMAppService.mainApp.status == .enabled },
-                             set: { wanted in
-                                 do {
-                                     if wanted {
-                                         try SMAppService.mainApp.register()
-                                     } else {
-                                         try SMAppService.mainApp.unregister()
-                                     }
-                                 } catch {
-                                     NSSound.beep()
-                                 }
-                             })
+                             get: { LoginItem.isOn },
+                             set: { LoginItem.set($0) })
         login.frame = NSRect(x: 190, y: top - 346, width: 280, height: 20)
         page.addSubview(login)
 
