@@ -120,6 +120,11 @@ enum Settings {
         get { let v = d.float(forKey: "speechRate"); return v == 0 ? AVSpeechUtteranceDefaultSpeechRate : v }
         set { d.set(newValue, forKey: "speechRate") }
     }
+    /// Show alternative translations for single words / short phrases (looked up via Google).
+    static var showAlternatives: Bool {
+        get { (d.object(forKey: "showAlternatives") as? Bool) ?? true }
+        set { d.set(newValue, forKey: "showAlternatives") }
+    }
     /// Text size of the popup in points (the popup grows with it).
     static var fontSize: CGFloat {
         get { let v = d.double(forKey: "fontSize"); return v == 0 ? 18 : CGFloat(v) }
