@@ -301,7 +301,15 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate {
         }
         guard !text.isEmpty else { return }
         let u = AVSpeechUtterance(string: text)
-        if let lang = lang { u.voice = AVSpeechSynthesisVoice(language: lang) }
+        u.rate = Settings.speechRate
+        if let lang = lang {
+            let base = Languages.baseCode(lang)
+            if let id = Settings.voiceID(for: base), let chosen = AVSpeechSynthesisVoice(identifier: id) {
+                u.voice = chosen
+            } else {
+                u.voice = AVSpeechSynthesisVoice(language: lang)
+            }
+        }
         synth.speak(u)
         button?.title = "Stop"
     }
