@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 /// Lets a control run a closure when it is used (AppKit normally wants a target + selector).
 final class ClosureTarget: NSObject {
@@ -132,5 +133,37 @@ final class ResizeHandle: NSView {
             path.line(to: NSPoint(x: bounds.maxX - 4, y: o))
         }
         path.stroke()
+    }
+}
+
+/// Start the app when the user logs in (needs the app to be in the Applications folder).
+enum LoginItem {
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ on: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if on { try service.register() } else { try service.unregister() }
+        } catch {
+            tell("Could not change \"Launch at login\"",
+                 "\(error.localizedDescription)\n\nMake sure CmdCC Translate is inside the Applications folder (drag it there from Downloads), open it from there, and try again.")
+            return
+        }
+        if on && service.status == .requiresApproval {
+            tell("One more step",
+                 "macOS needs your approval. Turn on \"CmdCC Translate\" in System Settings > General > Login Items & Extensions.")
+            SMAppService.openSystemSettingsLoginItems()
+        } else if on && service.status == .notFound {
+            tell("Launch at login",
+                 "macOS could not find the app. Move CmdCC Translate to the Applications folder, open it from there, and try again.")
+        }
+    }
+
+    private static func tell(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 }
