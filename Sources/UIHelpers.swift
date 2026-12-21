@@ -127,16 +127,28 @@ final class ResizeHandle: NSView {
         onDrag?(startFrame, h, v, m.x - startMouse.x, m.y - startMouse.y)
     }
 
+    /// Corner radius of the popup (it grows and shrinks with the popup); the grip stays inside the curve.
+    var cornerRadius: CGFloat = 16 { didSet { needsDisplay = true } }
+
     /// A small grip in the bottom-right corner shows that the popup can be resized.
     override func draw(_ dirtyRect: NSRect) {
         guard h == 1 && v == -1 else { return }
         NSColor.tertiaryLabelColor.setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1.2
+        path.lineCapStyle = .round
+        let r = cornerRadius
+        let k = CGFloat(2).squareRoot()
+        let corner = NSPoint(x: bounds.maxX, y: 0)
         for i in 0..<3 {
-            let o = CGFloat(5 + i * 4)
-            path.move(to: NSPoint(x: bounds.maxX - o, y: 4))
-            path.line(to: NSPoint(x: bounds.maxX - 4, y: o))
+            // Distance from the corner along the diagonal; the lines stay inside the rounded corner.
+            let t = r * (k - 1) + 7 + CGFloat(i) * 4
+            let s = r * k - t
+            let half = min(8, max(0, ((r - 4) * (r - 4) - s * s).squareRoot()))
+            let cx = corner.x - t / k
+            let cy = corner.y + t / k
+            path.move(to: NSPoint(x: cx - half / k, y: cy - half / k))
+            path.line(to: NSPoint(x: cx + half / k, y: cy + half / k))
         }
         path.stroke()
     }
