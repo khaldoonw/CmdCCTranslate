@@ -135,6 +135,18 @@ enum Settings {
         set { d.set(min(max(newValue, 0.6), 3), forKey: "popupScale") }
     }
     /// true = the popup opens where the user last put it; false = it opens next to the mouse.
+    /// Keep the popup above all other windows (otherwise it behaves like a normal window).
+    static var popupOnTop: Bool {
+        get { d.bool(forKey: "popupOnTop") }
+        set { d.set(newValue, forKey: "popupOnTop") }
+    }
+
+    /// The app takes focus while the mouse is over the popup (fixes the wrong cursor over other apps).
+    static var popupFocusOnHover: Bool {
+        get { d.bool(forKey: "popupFocusOnHover") }
+        set { d.set(newValue, forKey: "popupFocusOnHover") }
+    }
+
     static var pinPopup: Bool {
         get { d.bool(forKey: "pinPopup") }
         set { d.set(newValue, forKey: "pinPopup") }
