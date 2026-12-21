@@ -27,6 +27,17 @@ struct PopupSection {
     var note: String = ""        // secondary text under the translation (alternatives)
 }
 
+// Lets this app choose the mouse cursor even while another app (e.g. Acrobat) is in front.
+// Uses a private macOS call that many menu-bar apps use; if it is missing nothing happens.
+@_silgen_name("CGSMainConnectionID") private func CGSMainConnectionID() -> Int32
+@_silgen_name("CGSSetConnectionProperty")
+private func CGSSetConnectionProperty(_ cid: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> Int32
+
+private func allowCursorInBackground() {
+    let cid = CGSMainConnectionID()
+    _ = CGSSetConnectionProperty(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+}
+
 // The popup never activates this app, so normal cursor rects are ignored (the app in front, e.g. Acrobat,
 // decides the cursor). Tracking areas with .activeAlways still work, so the cursor is set explicitly.
 private func makeCursorArea(_ owner: NSView, replacing old: NSTrackingArea?) -> NSTrackingArea {
@@ -108,6 +119,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     override init() {
         super.init()
+        allowCursorInBackground()
         synth.delegate = self
     }
 
