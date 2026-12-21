@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import ServiceManagement
 
@@ -19,6 +20,9 @@ final class SettingsWindowController: NSWindowController {
     private let claudeModel = NSTextField()
     private let instructionsView = NSTextView()
 
+    private var tabs = NSTabView()
+    private var recorder: Any?          // key monitor while a new shortcut is being recorded
+    private let shortcutButton = NSButton(title: "", target: nil, action: nil)
     private let previewSynth = AVSpeechSynthesizer()
     private var voiceLang = "ar"
     private var voiceChoices: [AVSpeechSynthesisVoice] = []
@@ -93,8 +97,8 @@ final class SettingsWindowController: NSWindowController {
         refreshers.append { [weak b] in b?.state = get() ? .on : .off }
         bag.bind(b) { [weak self, weak b] in
             set(b?.state == .on)
-            self?.refreshAll()
             self?.onChange?()
+            self?.refreshAll()
         }
         return b
     }
@@ -104,16 +108,18 @@ final class SettingsWindowController: NSWindowController {
     // MARK: Tabs
 
     private func buildUI(in view: NSView) {
-        let tabs = NSTabView(frame: NSRect(x: 10, y: 52, width: 500, height: 518))
+        tabs.frame = NSRect(x: 10, y: 52, width: 500, height: 518)
 
         let general = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildGeneral(general)
+        let shortcut = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
+        buildShortcut(shortcut)
         let voice = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildVoice(voice)
         let ai = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildAI(ai)
 
-        for (title, page) in [("General", general), ("Voice", voice), ("AI & keys", ai)] {
+        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai)] {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             item.view = page
@@ -197,6 +203,110 @@ final class SettingsWindowController: NSWindowController {
         resetSize.frame = NSRect(x: 326, y: top - 392, width: 138, height: 28)
         bag.bind(resetSize) { Settings.popupScale = 1 }
         page.addSubview(resetSize)
+    }
+
+    private func buildShortcut(_ page: NSView) {
+        let dbl = checkbox("Translate when I press ⌘C twice",
+                           get: { Settings.doubleCopyEnabled }, set: { Settings.doubleCopyEnabled = $0 })
+        dbl.frame = NSRect(x: 16, y: top, width: 440, height: 20)
+        page.addSubview(dbl)
+
+        let custom = checkbox("Use my own shortcut (works in every app)",
+                              get: { Settings.hotkeyEnabled }, set: { Settings.hotkeyEnabled = $0 })
+        custom.frame = NSRect(x: 16, y: top - 40, width: 440, height: 20)
+        page.addSubview(custom)
+
+        shortcutButton.bezelStyle = .rounded
+        bag.bind(shortcutButton) { [weak self] in self?.startRecording() }
+        refreshers.append { [weak self] in
+            guard let self = self, self.recorder == nil else { return }
+            let mods = NSEvent.ModifierFlags(rawValue: Settings.hotkeyModifiers)
+            let text = ShortcutText.describe(modifiers: mods, label: Settings.hotkeyLabel)
+            self.shortcutButton.title = "\(text)   (click to change)"
+        }
+        row("Shortcut", shortcutButton, y: top - 85, in: page, width: 270)
+
+        let status = NSTextField(wrappingLabelWithString: "")
+        status.font = NSFont.systemFont(ofSize: 11)
+        status.textColor = NSColor.secondaryLabelColor
+        status.frame = NSRect(x: 16, y: top - 150, width: 448, height: 50)
+        page.addSubview(status)
+        refreshers.append { [weak status] in
+            var lines: [String] = []
+            if Settings.hotkeyEnabled {
+                lines.append(HotKeyManager.shared.isRegistered
+                    ? "Shortcut is ready."
+                    : "This shortcut could not be registered. macOS or another app may already use it: choose a different one.")
+            }
+            lines.append(AXIsProcessTrusted()
+                ? "Accessibility: allowed. The shortcut translates the text you selected."
+                : "Accessibility: not allowed yet. Until you allow it, the shortcut translates the text you copied last.")
+            status?.stringValue = lines.joined(separator: "\n")
+        }
+
+        let openBtn = NSButton(title: "Open Accessibility settings", target: nil, action: nil)
+        openBtn.bezelStyle = .rounded
+        openBtn.frame = NSRect(x: 16, y: top - 195, width: 220, height: 28)
+        bag.bind(openBtn) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        page.addSubview(openBtn)
+
+        let reset = NSButton(title: "Reset to ⌥T", target: nil, action: nil)
+        reset.bezelStyle = .rounded
+        reset.frame = NSRect(x: 246, y: top - 195, width: 130, height: 28)
+        bag.bind(reset) { [weak self] in
+            Settings.hotkeyKeyCode = 17
+            Settings.hotkeyModifiers = NSEvent.ModifierFlags.option.rawValue
+            Settings.hotkeyLabel = "T"
+            self?.onChange?()
+            self?.refreshAll()
+        }
+        page.addSubview(reset)
+
+        let tip = NSTextField(wrappingLabelWithString:
+            "How it works: you select text in any app and press your shortcut. The app copies the selection for you (⌘C), translates it and shows the popup. Use at least one of ⌘, ⌥ or ⌃. After each app update macOS may ask for the Accessibility permission again.")
+        tip.font = NSFont.systemFont(ofSize: 11)
+        tip.textColor = NSColor.secondaryLabelColor
+        tip.frame = NSRect(x: 16, y: top - 290, width: 448, height: 75)
+        page.addSubview(tip)
+    }
+
+    // MARK: Recording a shortcut
+
+    private func startRecording() {
+        stopRecording()
+        shortcutButton.title = "Press the new shortcut…   (Esc to cancel)"
+        recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            if event.keyCode == 53 {                      // Esc
+                self.stopRecording()
+                self.refreshAll()
+                return nil
+            }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if mods.isEmpty || mods == [.shift] {
+                self.shortcutButton.title = "Hold ⌘, ⌥ or ⌃ too — try again…"
+                return nil
+            }
+            Settings.hotkeyKeyCode = Int(event.keyCode)
+            Settings.hotkeyModifiers = mods.rawValue
+            Settings.hotkeyLabel = ShortcutText.label(for: event)
+            Settings.hotkeyEnabled = true
+            self.stopRecording()
+            self.onChange?()
+            self.refreshAll()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let m = recorder {
+            NSEvent.removeMonitor(m)
+            recorder = nil
+        }
     }
 
     private func buildVoice(_ page: NSView) {
@@ -316,7 +426,9 @@ final class SettingsWindowController: NSWindowController {
 
     // MARK: Show / save
 
-    func present() {
+    func present(tab: Int? = nil) {
+        stopRecording()
+        if let t = tab, t >= 0, t < tabs.numberOfTabViewItems { tabs.selectTabViewItem(at: t) }
         refreshAll()
         rebuildVoices()
         deeplKey.stringValue = Keychain.get("deepl") ?? ""
