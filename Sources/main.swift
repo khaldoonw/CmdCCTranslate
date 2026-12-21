@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import ServiceManagement
 
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastExtra: PopupSection?
     /// Increases whenever a new translation / explanation starts, so late answers of older requests are ignored.
     private var generation = 0
+    private var askedAccessibility = false
     private let previewSynth = AVSpeechSynthesizer()
 
     // MARK: Launch
@@ -55,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.onLanguageChange = { [weak self] index, code in self?.retranslate(index: index, to: code) }
         popup.onExplain = { [weak self] kind in self?.explain(kind) }
         lastChangeCount = pasteboard.changeCount
+        applyShortcutSettings()
 
         // Cmd+C twice = the clipboard changes twice within a short time.
         // Watching the clipboard needs no Accessibility / Input Monitoring permission.
@@ -109,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let c = pasteboard.changeCount
         guard c != lastChangeCount else { return }
         lastChangeCount = c
+        guard Settings.doubleCopyEnabled else { lastCopyTime = nil; return }
         let now = Date()
         if let t = lastCopyTime, now.timeIntervalSince(t) < Settings.copyWindow {
             lastCopyTime = nil
@@ -116,6 +120,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             lastCopyTime = now
         }
+    }
+
+    // MARK: Custom shortcut
+
+    /// Registers (or removes) the user's own shortcut according to the settings.
+    private func applyShortcutSettings() {
+        HotKeyManager.shared.onPress = { [weak self] in self?.hotkeyPressed() }
+        if Settings.hotkeyEnabled {
+            HotKeyManager.shared.register(keyCode: Settings.hotkeyKeyCode,
+                                          modifiers: NSEvent.ModifierFlags(rawValue: Settings.hotkeyModifiers))
+        } else {
+            HotKeyManager.shared.unregister()
+        }
+    }
+
+    private func hotkeyPressed() {
+        Task { @MainActor in await self.translateSelection() }
+    }
+
+    /// Copies the selected text (needs the Accessibility permission) and translates it.
+    /// Without the permission, the text that was copied last is translated instead.
+    @MainActor
+    private func translateSelection() async {
+        let point = NSEvent.mouseLocation
+        if AXIsProcessTrusted() {
+            // Wait until the shortcut keys are released, or they would mix with the simulated Cmd+C.
+            for _ in 0..<40 {
+                if NSEvent.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty { break }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            let before = pasteboard.changeCount
+            postCopyKeystroke()
+            var changed = false
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+                if pasteboard.changeCount != before { changed = true; break }
+            }
+            resetDetection()
+            if changed {
+                translateClipboard()
+            } else {
+                popup.show(header: "No text selected", text: "Select some text first, then press the shortcut.",
+                           speech: nil, near: point)
+            }
+        } else {
+            if !askedAccessibility {
+                askedAccessibility = true
+                _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            }
+            if let text = pasteboard.string(forType: .string)?.trimmed, !text.isEmpty {
+                translateClipboard()
+            } else {
+                popup.show(header: "Accessibility permission needed",
+                           text: "To translate selected text, allow CmdCC Translate in System Settings > Privacy & Security > Accessibility. Until then, copy the text first (⌘C) and then press the shortcut.",
+                           speech: nil, near: point)
+            }
+        }
+    }
+
+    private func postCopyKeystroke() {
+        let src = CGEventSource(stateID: .combinedSessionState)
+        let down = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: true)    // 8 = the C key
+        let up = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: false)
+        down?.flags = .maskCommand
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
     }
 
     // MARK: Translation
@@ -232,16 +303,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Windows
 
-    private func openSettings() {
+    private func openSettings(tab: Int? = nil) {
         if settingsController == nil {
             let c = SettingsWindowController()
             c.onChange = { [weak self] in
+                self?.applyShortcutSettings()
                 self?.rebuildMenu()
                 self?.mainController?.syncControls()
             }
             settingsController = c
         }
-        settingsController?.present()
+        settingsController?.present(tab: tab)
     }
 
     private func openMainWindow(translating text: String? = nil) {
@@ -436,6 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LoginItem.set(!LoginItem.isOn)
         })
 
+        menu.addItem(item("Change shortcut…") { [weak self] in self?.openSettings(tab: 1) })
         let settingsItem = item("Settings…") { [weak self] in self?.openSettings() }
         settingsItem.keyEquivalent = ","
         menu.addItem(settingsItem)
