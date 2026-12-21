@@ -85,8 +85,9 @@ final class ArrowHostView: NSView {
         enterArea = area
     }
     override func mouseEntered(with event: NSEvent) {
-        if !NSApp.isActive {
-            NSApp.activate(ignoringOtherApps: true)
+        if Settings.popupFocusOnHover && !NSApp.isActive {
+            // No .activateAllWindows: only the popup comes forward, not the app's other windows.
+            NSRunningApplication.current.activate(options: [])
             window?.makeKey()
         }
         NSCursor.arrow.set()
@@ -509,7 +510,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.level = .floating
+        panel.level = Settings.popupOnTop ? .floating : .normal
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
