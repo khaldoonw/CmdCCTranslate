@@ -27,6 +27,15 @@ struct PopupSection {
     var note: String = ""        // secondary text under the translation (alternatives)
 }
 
+/// Buttons always show the normal arrow (never the text cursor of a neighbouring text).
+final class ArrowButton: NSButton {
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
+final class ArrowPopUpButton: NSPopUpButton {
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, NSWindowDelegate {
     /// Called after a Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
     var onCopied: (() -> Void)?
@@ -101,7 +110,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     // MARK: Layout
 
     private func makeButton(_ title: String, _ action: Selector) -> NSButton {
-        let b = NSButton(title: title, target: self, action: action)
+        let b = ArrowButton(title: title, target: self, action: action)
         b.bezelStyle = .recessed
         b.showsBorderOnlyWhileMouseInside = false
         let size = Settings.fontSize
@@ -109,6 +118,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         b.font = NSFont.systemFont(ofSize: max(11, size * 0.75))
         b.sizeToFit()
         return b
+    }
+
+    /// Selectable, read-only text. (A selectable label loses its font and size when it is clicked.)
+    private func makeTextView(_ attr: NSAttributedString) -> NSTextView {
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.drawsBackground = false
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainer?.widthTracksTextView = true
+        tv.isVerticallyResizable = false
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = []
+        tv.textStorage?.setAttributedString(attr)
+        return tv
     }
 
     private struct Parts {
@@ -119,14 +144,15 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         var popup: NSPopUpButton?
         var copy: NSButton?
         var speak: NSButton?
-        var note: NSTextField? = nil
+        var note: NSView? = nil
         var noteH: CGFloat = 0
     }
 
     private func display(sections newSections: [PopupSection], controls: Bool, original: String,
-                         originalSpeech: String?, near point: NSPoint, wordMode: Bool = false) {
+                         originalSpeech: String?, near point: NSPoint, wordMode: Bool = false,
+                         capOverride: CGFloat? = nil, keepFrame: NSRect? = nil) {
         // Rebuilding the popup (language change, explanation) keeps the place where the user dragged it.
-        let previousFrame = panel?.frame
+        let previousFrame = panel?.frame ?? keepFrame
         let reuseFrame = userMoved && previousFrame != nil
         close()
         sections = newSections
@@ -139,7 +165,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let controlSize: NSControl.ControlSize = scale > 1.25 ? .regular : .small
         let pad: CGFloat = 16
         let maxW: CGFloat = 380 * scale
-        let maxTextH: CGFloat = 340 * scale     // longer texts scroll
+        let maxTextH: CGFloat = capOverride ?? 340 * scale     // longer texts scroll
 
         // 1) Build the views of every section.
         var parts: [Parts] = []
@@ -176,11 +202,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 }
                 let nb = noteAttr.boundingRect(with: NSSize(width: maxW, height: 10000),
                                                options: [.usesLineFragmentOrigin, .usesFontLeading])
-                let nl = NSTextField(wrappingLabelWithString: sec.note)
-                nl.attributedStringValue = noteAttr
-                nl.isSelectable = true
-                nl.maximumNumberOfLines = 0
-                nl.lineBreakMode = .byWordWrapping
+                let nl = makeTextView(noteAttr)
                 part.note = nl
                 part.noteH = ceil(nb.height) + 4
                 part.textW = max(part.textW, min(maxW, ceil(nb.width) + 8))
@@ -195,7 +217,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
 
             if controls && !sec.targetCode.isEmpty {
-                let pb = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 150 * scale, height: round(22 * scale)), pullsDown: false)
+                let pb = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 150 * scale, height: round(22 * scale)), pullsDown: false)
                 pb.addItems(withTitles: Languages.all.map { $0.name })
                 pb.controlSize = controlSize
                 pb.font = smallFont
@@ -239,7 +261,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let btnH = max(22, parts.first?.copy?.frame.height ?? 0, bottomButtons.first?.frame.height ?? 0)
 
         // Close button (top-right). The popup stays until it is closed or replaced by a new translation.
-        let closeBtn = NSButton(frame: NSRect(x: 0, y: 0, width: round(20 * scale), height: round(20 * scale)))
+        let closeBtn = ArrowButton(frame: NSRect(x: 0, y: 0, width: round(20 * scale), height: round(20 * scale)))
         if let img = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close") {
             closeBtn.image = img
             closeBtn.imagePosition = .imageOnly
@@ -324,11 +346,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 content.addSubview(sv)
                 cursor += maxTextH
             } else {
-                let textLabel = NSTextField(wrappingLabelWithString: newSections[i].text)
-                textLabel.attributedStringValue = p.attr
-                textLabel.isSelectable = true
-                textLabel.maximumNumberOfLines = 0
-                textLabel.lineBreakMode = .byWordWrapping
+                let textLabel = makeTextView(p.attr)
                 textLabel.frame = NSRect(x: pad, y: cursor, width: innerW, height: p.textH)
                 content.addSubview(textLabel)
                 cursor += p.textH
@@ -384,6 +402,20 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let screen = NSScreen.screens.first(where: { NSMouseInRect(anchor, $0.frame, false) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
+        // Too tall for the screen? Make the long texts scroll instead of shrinking everything.
+        let limitH = (visible.height - 8) / CGFloat(max(Settings.popupScale, 0.6))
+        let excess = size.height - limitH
+        if excess > 1 {
+            let current = maxTextH
+            let newCap = max(80, current - excess)
+            if newCap < current - 1 && parts.contains(where: { $0.textH > newCap }) {
+                display(sections: newSections, controls: controls, original: original,
+                        originalSpeech: originalSpeech, near: point, wordMode: wordMode,
+                        capOverride: newCap, keepFrame: previousFrame)
+                return
+            }
+        }
+
         // The popup opens at the size the user last gave it, but never bigger than the screen.
         let fit = min(1, (visible.height - 8) / size.height, (visible.width - 8) / size.width)
         let userScale = min(CGFloat(Settings.popupScale), fit)
@@ -404,6 +436,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         addResizeHandles(to: host)
         baseSize = size
         scaledContent = content
+        updateHandleCorners(host)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -436,6 +469,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     @objc private func closeTapped() {
         DispatchQueue.main.async { [weak self] in self?.close() }
+    }
+
+    private func updateHandleCorners(_ host: NSView) {
+        guard baseSize.width > 0 else { return }
+        let r = 16 * host.bounds.width / baseSize.width
+        for case let h as ResizeHandle in host.subviews { h.cornerRadius = r }
     }
 
     /// Invisible grab areas on all edges and corners (resize cursor + proportional resizing).
@@ -508,6 +547,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         guard let host = panel?.contentView, let content = scaledContent, baseSize.width > 0 else { return }
         content.frame = host.bounds
         content.setBoundsSize(baseSize)
+        updateHandleCorners(host)
+        panel?.invalidateCursorRects(for: content)
         panel?.invalidateShadow()
         // Remember the size the user chose, so the next popups open at the same size.
         if !isConfiguring { Settings.popupScale = Double(host.bounds.width / baseSize.width) }
