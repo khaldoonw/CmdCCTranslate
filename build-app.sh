@@ -4,11 +4,12 @@ set -e
 cd "$(dirname "$0")"
 
 APP="CmdCCTranslate.app"
-swift build -c release --arch arm64 --arch x86_64
+swift build -c release --arch arm64
+BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/apple/Products/Release/CmdCCTranslate "$APP/Contents/MacOS/CmdCCTranslate"
+cp "$BIN/CmdCCTranslate" "$APP/Contents/MacOS/CmdCCTranslate"
 
 # App icon (best effort: the build continues without it if this step fails)
 ICONSET="$(mktemp -d)/AppIcon.iconset"
