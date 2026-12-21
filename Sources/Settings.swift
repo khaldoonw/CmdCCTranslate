@@ -189,6 +189,29 @@ enum Settings {
         get { d.bool(forKey: "explainConsent") }
         set { d.set(newValue, forKey: "explainConsent") }
     }
+    /// Translate when Cmd+C is pressed twice.
+    static var doubleCopyEnabled: Bool {
+        get { (d.object(forKey: "doubleCopyEnabled") as? Bool) ?? true }
+        set { d.set(newValue, forKey: "doubleCopyEnabled") }
+    }
+    /// A custom system-wide shortcut that translates the selected text.
+    static var hotkeyEnabled: Bool {
+        get { d.bool(forKey: "hotkeyEnabled") }
+        set { d.set(newValue, forKey: "hotkeyEnabled") }
+    }
+    static var hotkeyKeyCode: Int {
+        get { (d.object(forKey: "hotkeyKeyCode") as? Int) ?? 17 }      // 17 = T
+        set { d.set(newValue, forKey: "hotkeyKeyCode") }
+    }
+    /// NSEvent.ModifierFlags raw value (default: Option).
+    static var hotkeyModifiers: UInt {
+        get { (d.object(forKey: "hotkeyModifiers") as? UInt) ?? NSEvent.ModifierFlags.option.rawValue }
+        set { d.set(newValue, forKey: "hotkeyModifiers") }
+    }
+    static var hotkeyLabel: String {
+        get { d.string(forKey: "hotkeyLabel") ?? "T" }
+        set { d.set(newValue, forKey: "hotkeyLabel") }
+    }
     /// Maximum time between the two Cmd+C presses, in seconds.
     static var copyWindow: Double {
         get { let v = d.double(forKey: "copyWindow"); return v == 0 ? 0.6 : v }
