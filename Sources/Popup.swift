@@ -70,11 +70,26 @@ final class ArrowPopUpButton: NSPopUpButton {
 }
 
 /// Background of the popup: arrow cursor everywhere except over the text.
+/// macOS lets only the app in front choose the cursor, so when the mouse enters the popup this app
+/// becomes the active one (the popup itself never takes focus when it appears).
 final class ArrowHostView: NSView {
     private var cursorArea: NSTrackingArea?
+    private var enterArea: NSTrackingArea?
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         cursorArea = makeCursorArea(self, replacing: cursorArea)
+        if let old = enterArea { removeTrackingArea(old) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        enterArea = area
+    }
+    override func mouseEntered(with event: NSEvent) {
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKey()
+        }
+        NSCursor.arrow.set()
     }
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 }
