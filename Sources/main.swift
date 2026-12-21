@@ -408,6 +408,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Follow the mouse", checked: !Settings.pinPopup) { Settings.pinPopup = false },
             item("Stay where I put it (drag the popup)", checked: Settings.pinPopup) { Settings.pinPopup = true },
             .separator(),
+            item("Keep above other windows", checked: Settings.popupOnTop) { Settings.popupOnTop.toggle() },
+            item("Focus when the mouse is over it", checked: Settings.popupFocusOnHover) { Settings.popupFocusOnHover.toggle() },
+            .separator(),
             item("Reset popup size") { Settings.popupScale = 1 }
         ]))
 
