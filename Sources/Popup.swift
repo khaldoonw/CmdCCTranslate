@@ -27,13 +27,55 @@ struct PopupSection {
     var note: String = ""        // secondary text under the translation (alternatives)
 }
 
-/// Buttons always show the normal arrow (never the text cursor of a neighbouring text).
+// The popup never activates this app, so normal cursor rects are ignored (the app in front, e.g. Acrobat,
+// decides the cursor). Tracking areas with .activeAlways still work, so the cursor is set explicitly.
+private func makeCursorArea(_ owner: NSView, replacing old: NSTrackingArea?) -> NSTrackingArea {
+    if let old = old { owner.removeTrackingArea(old) }
+    let area = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeAlways, .inVisibleRect],
+                              owner: owner, userInfo: nil)
+    owner.addTrackingArea(area)
+    return area
+}
+
+/// Buttons always show the normal arrow.
 final class ArrowButton: NSButton {
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        cursorArea = makeCursorArea(self, replacing: cursorArea)
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 }
 
 final class ArrowPopUpButton: NSPopUpButton {
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        cursorArea = makeCursorArea(self, replacing: cursorArea)
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
+/// Background of the popup: arrow cursor everywhere except over the text.
+final class ArrowHostView: NSView {
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        cursorArea = makeCursorArea(self, replacing: cursorArea)
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+}
+
+/// Selectable text: text cursor only over the text itself.
+final class PopupTextView: NSTextView {
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        cursorArea = makeCursorArea(self, replacing: cursorArea)
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.iBeam.set() }
 }
 
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, NSWindowDelegate {
@@ -122,7 +164,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     /// Selectable, read-only text. (A selectable label loses its font and size when it is clicked.)
     private func makeTextView(_ attr: NSAttributedString) -> NSTextView {
-        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        let tv = PopupTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
         tv.isEditable = false
         tv.isSelectable = true
         tv.drawsBackground = false
@@ -427,7 +469,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                                   styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         // The popup can be resized from its edges and corners; the content is scaled in proportion.
-        let host = NSView(frame: content.frame)
+        let host = ArrowHostView(frame: content.frame)
         host.addSubview(content)
         panel.contentView = host
         panel.delegate = self
