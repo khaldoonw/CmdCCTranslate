@@ -1,9 +1,19 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Called when Esc is pressed while the popup has the keyboard focus (after a click on it).
+    var onEscape: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { onEscape?() } else { super.keyDown(with: event) }
+    }
 }
 
 /// One translation block inside the popup.
@@ -228,11 +238,27 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
         let btnH = max(22, parts.first?.copy?.frame.height ?? 0, bottomButtons.first?.frame.height ?? 0)
 
+        // Close button (top-right). The popup stays until it is closed or replaced by a new translation.
+        let closeBtn = NSButton(frame: NSRect(x: 0, y: 0, width: round(20 * scale), height: round(20 * scale)))
+        if let img = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close") {
+            closeBtn.image = img
+            closeBtn.imagePosition = .imageOnly
+        } else {
+            closeBtn.title = "✕"
+        }
+        closeBtn.isBordered = false
+        closeBtn.contentTintColor = NSColor.tertiaryLabelColor
+        closeBtn.toolTip = "Close (Esc)"
+        closeBtn.target = self
+        closeBtn.action = #selector(closeTapped)
+        let closeW = closeBtn.frame.width + 8
+
         // 2) Width of the content.
         var innerW: CGFloat = 160 * scale
-        for p in parts {
+        for (idx, p) in parts.enumerated() {
             let buttonsW = (p.copy?.frame.width ?? 0) + (p.speak != nil ? 6 + (p.speak?.frame.width ?? 0) : 0)
             let topW = (p.header?.frame.width ?? 0) + (p.popup.map { $0.frame.width + 8 } ?? 0)
+                + (idx == 0 ? closeW : 0)
             innerW = max(innerW, p.textW, buttonsW, topW)
         }
         let bottomW = bottomButtons.reduce(CGFloat(0)) { $0 + $1.frame.width }
@@ -308,16 +334,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 cursor += p.textH
             }
 
-            if p.header != nil || p.popup != nil {
-                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0)
+            if p.header != nil || p.popup != nil || i == 0 {
+                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0, i == 0 ? closeBtn.frame.height : 0)
                 let base = cursor + 6
                 if let h = p.header {
                     h.frame.origin = NSPoint(x: pad, y: base + (rowH - h.frame.height) / 2)
                     content.addSubview(h)
                 }
+                let rightEdge = pad + innerW - (i == 0 ? closeW : 0)
                 if let pb = p.popup {
-                    pb.frame.origin = NSPoint(x: pad + innerW - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
+                    pb.frame.origin = NSPoint(x: rightEdge - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
                     content.addSubview(pb)
+                }
+                if i == 0 {
+                    closeBtn.frame.origin = NSPoint(x: pad + innerW - closeBtn.frame.width,
+                                                    y: base + (rowH - closeBtn.frame.height) / 2)
+                    content.addSubview(closeBtn)
                 }
                 cursor += 6 + rowH
             }
@@ -368,6 +400,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         panel.contentView = host
         panel.delegate = self
         panel.isMovableByWindowBackground = true   // drag it anywhere
+        panel.onEscape = { [weak self] in DispatchQueue.main.async { self?.close() } }
         addResizeHandles(to: host)
         baseSize = size
         scaledContent = content
@@ -392,10 +425,17 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         self.panel = panel
         isConfiguring = false
 
-        // Dismiss when the user clicks anywhere outside the popup.
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            self?.close()
+        // The popup stays open when you click elsewhere. It closes with its x button, with Esc after a click on it,
+        // and with Esc in any app if the Accessibility permission is allowed (macOS only lets apps see keys then).
+        if AXIsProcessTrusted() {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.keyCode == 53 { DispatchQueue.main.async { self?.close() } }
+            }
         }
+    }
+
+    @objc private func closeTapped() {
+        DispatchQueue.main.async { [weak self] in self?.close() }
     }
 
     /// Invisible grab areas on all edges and corners (resize cursor + proportional resizing).
