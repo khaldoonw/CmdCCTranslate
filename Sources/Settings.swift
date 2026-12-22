@@ -135,6 +135,18 @@ enum Settings {
         set { d.set(min(max(newValue, 0.6), 3), forKey: "popupScale") }
     }
     /// true = the popup opens where the user last put it; false = it opens next to the mouse.
+    /// Save translations and played audio on this Mac, so they work again without internet.
+    static var persistCache: Bool {
+        get { d.bool(forKey: "persistCache") }
+        set { d.set(newValue, forKey: "persistCache") }
+    }
+
+    /// Show the app icon in the Dock (the menu bar icon always stays).
+    static var showInDock: Bool {
+        get { d.bool(forKey: "showInDock") }
+        set { d.set(newValue, forKey: "showInDock") }
+    }
+
     /// Keep the popup above all other windows (otherwise it behaves like a normal window).
     static var popupOnTop: Bool {
         get { d.bool(forKey: "popupOnTop") }
