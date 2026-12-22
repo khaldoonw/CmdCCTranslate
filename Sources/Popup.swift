@@ -48,6 +48,18 @@ private func makeCursorArea(_ owner: NSView, replacing old: NSTrackingArea?) -> 
     return area
 }
 
+/// Thin outline around the popup; it never takes mouse clicks.
+final class PopupBorderView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = PopupController.cornerRadius
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: r - 0.5, yRadius: r - 0.5)
+        path.lineWidth = 1
+        NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+        path.stroke()
+    }
+}
+
 /// Buttons always show the normal arrow.
 final class ArrowButton: NSButton {
     private var cursorArea: NSTrackingArea?
@@ -179,8 +191,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     // MARK: Layout
 
-    private func makeButton(_ title: String, _ action: Selector) -> NSButton {
+    private func makeButton(_ title: String, _ action: Selector, symbol: String? = nil) -> NSButton {
         let b = ArrowButton(title: title, target: self, action: action)
+        if let symbol = symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            b.image = img
+            b.imagePosition = .imageLeading
+            b.imageHugsTitle = true
+        }
         b.bezelStyle = .recessed
         b.showsBorderOnlyWhileMouseInside = false
         let size = Settings.fontSize
@@ -210,7 +227,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         var attr: NSAttributedString
         var textW: CGFloat
         var textH: CGFloat
-        var header: NSTextField?
+        var header: NSView?
         var popup: NSPopUpButton?
         var copy: NSButton?
         var speak: NSButton?
@@ -280,14 +297,21 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
 
             if !sec.header.isEmpty {
-                let l = NSTextField(labelWithString: sec.header.uppercased())
+                // A small coloured "chip" with the language pair, e.g. GERMAN → ENGLISH.
+                let l = NSTextField(labelWithString: "")
                 l.attributedStringValue = NSAttributedString(string: sec.header.uppercased(), attributes: [
-                    .font: NSFont.systemFont(ofSize: max(11, fontSize * 0.68), weight: .bold),
+                    .font: NSFont.systemFont(ofSize: max(11, fontSize * 0.66), weight: .bold),
                     .foregroundColor: NSColor.controlAccentColor,
                     .kern: 0.9
                 ])
                 l.sizeToFit()
-                part.header = l
+                let chip = NSView(frame: NSRect(x: 0, y: 0, width: l.frame.width + 18, height: l.frame.height + 8))
+                chip.wantsLayer = true
+                chip.layer?.cornerRadius = chip.frame.height / 2
+                chip.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.15).cgColor
+                l.frame.origin = NSPoint(x: 9, y: 4)
+                chip.addSubview(l)
+                part.header = chip
             }
 
             if controls && !sec.targetCode.isEmpty {
@@ -304,10 +328,10 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
 
             if controls && sec.controls {
-                let c = makeButton("Copy", #selector(copyTapped(_:)))
+                let c = makeButton("Copy", #selector(copyTapped(_:)), symbol: "doc.on.doc")
                 c.tag = i
                 part.copy = c
-                let s = makeButton(speakIdle, #selector(speakTapped(_:)))
+                let s = makeButton(speakIdle, #selector(speakTapped(_:)), symbol: "speaker.wave.2")
                 s.tag = i
                 s.isEnabled = Settings.ttsEngine != .system
                 || (sec.speech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
@@ -320,15 +344,15 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         // Bottom row: hear the original, explain grammar, word details (single words only).
         var bottomButtons: [NSButton] = []
         if controls && !original.isEmpty {
-            let o = makeButton(originalIdle, #selector(speakOriginalTapped))
+            let o = makeButton(originalIdle, #selector(speakOriginalTapped), symbol: "speaker.wave.2")
             o.isEnabled = Settings.ttsEngine != .system
                 || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
             originalButton = o
             bottomButtons.append(o)
 
-            bottomButtons.append(makeButton("Explain grammar", #selector(explainGrammarTapped)))
+            bottomButtons.append(makeButton("Explain grammar", #selector(explainGrammarTapped), symbol: "text.book.closed"))
             if wordMode {
-                bottomButtons.append(makeButton("Word details", #selector(wordDetailsTapped)))
+                bottomButtons.append(makeButton("Word details", #selector(wordDetailsTapped), symbol: "magnifyingglass"))
             }
         }
 
@@ -457,12 +481,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
         content.frame = NSRect(origin: .zero, size: size)
 
-        // Accent bar on the left edge (inset, so it stays inside the rounded corners).
-        let strip = NSView(frame: NSRect(x: 6, y: 16, width: 4, height: max(8, size.height - 32)))
-        strip.wantsLayer = true
-        strip.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-        strip.layer?.cornerRadius = 2
-        content.addSubview(strip)
+        // Glass card: a hairline border follows the rounded corners (it scales with the popup).
+        let border = PopupBorderView(frame: NSRect(origin: .zero, size: size))
+        content.addSubview(border)
 
         isConfiguring = true
 
