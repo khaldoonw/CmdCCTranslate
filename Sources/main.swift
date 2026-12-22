@@ -46,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let img = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Translate") {
+        if let img = (NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "Translate")
+            ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Translate")) {
             img.isTemplate = true
             statusItem.button?.image = img
         } else {
