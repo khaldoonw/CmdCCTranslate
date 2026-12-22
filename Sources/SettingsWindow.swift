@@ -9,6 +9,7 @@ final class SettingsWindowController: NSWindowController {
     var onChange: (() -> Void)?
 
     private let bag = ClosureBag()
+    private let savedWindow = SavedWindowController()
     private var refreshers: [() -> Void] = []
 
     private let deeplKey = NSSecureTextField()
@@ -248,12 +249,30 @@ final class SettingsWindowController: NSWindowController {
                 + String(format: "%.1f MB audio", mb)
         }
 
-        let clear = NSButton(title: "Delete saved translations and audio", target: nil, action: nil)
+        let view = NSButton(title: "View saved items…", target: nil, action: nil)
+        view.bezelStyle = .rounded
+        view.frame = NSRect(x: 36, y: top - 285, width: 170, height: 28)
+        bag.bind(view) { [weak self] in
+            guard let self = self else { return }
+            self.savedWindow.onChange = { [weak self] in self?.refreshAll() }
+            self.savedWindow.show()
+        }
+        page.addSubview(view)
+
+        let clear = NSButton(title: "Delete everything…", target: nil, action: nil)
         clear.bezelStyle = .rounded
-        clear.frame = NSRect(x: 36, y: top - 285, width: 260, height: 28)
+        clear.frame = NSRect(x: 214, y: top - 285, width: 170, height: 28)
         bag.bind(clear) { [weak self] in
-            TranslationCache.clearSaved()
-            self?.refreshAll()
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Delete all saved translations and audio?"
+            alert.informativeText = "Use \"View saved items…\" first if you want to check or delete only some of them. This cannot be undone."
+            alert.addButton(withTitle: "Delete")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                TranslationCache.clearSaved()
+                self?.refreshAll()
+            }
         }
         page.addSubview(clear)
     }
