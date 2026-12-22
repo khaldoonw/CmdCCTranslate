@@ -62,7 +62,7 @@ enum Translator {
         if wantsAlternatives {
             r.alternatives = Alternatives.text(for: input, target: r.targetCode, excluding: r.text)
         }
-        TranslationCache.set(key, r)
+        TranslationCache.set(key, r, source: input)
         return r
     }
 
