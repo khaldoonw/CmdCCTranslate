@@ -705,6 +705,9 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 let data: Data
                 if let cached = self.audioCache[cacheKey] {
                     data = cached
+                } else if let saved = AudioDiskCache.get(cacheKey) {
+                    data = saved
+                    self.audioCache[cacheKey] = saved
                 } else {
                     switch engine {
                     case .openai:
@@ -717,6 +720,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                     }
                     if self.audioCache.count > 20 { self.audioCache.removeAll() }
                     self.audioCache[cacheKey] = data
+                    AudioDiskCache.set(cacheKey, data)
                 }
                 if Task.isCancelled { return }
                 let p = try AVAudioPlayer(data: data)
