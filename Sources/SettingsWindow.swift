@@ -118,8 +118,10 @@ final class SettingsWindowController: NSWindowController {
         buildVoice(voice)
         let ai = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildAI(ai)
+        let more = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
+        buildMore(more)
 
-        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai)] {
+        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai), ("More", more)] {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             item.view = page
@@ -203,6 +205,57 @@ final class SettingsWindowController: NSWindowController {
         resetSize.frame = NSRect(x: 326, y: top - 392, width: 138, height: 28)
         bag.bind(resetSize) { Settings.popupScale = 1 }
         page.addSubview(resetSize)
+    }
+
+    private func buildMore(_ page: NSView) {
+        let dock = checkbox("Show the app icon in the Dock",
+                            get: { Settings.showInDock },
+                            set: { Settings.showInDock = $0; DockIcon.apply() })
+        dock.frame = NSRect(x: 16, y: top, width: 440, height: 20)
+        page.addSubview(dock)
+
+        let dockTip = NSTextField(wrappingLabelWithString:
+            "The menu bar icon always stays. When the Dock icon is shown, clicking it opens the translator window.")
+        dockTip.font = NSFont.systemFont(ofSize: 11)
+        dockTip.textColor = NSColor.secondaryLabelColor
+        dockTip.frame = NSRect(x: 36, y: top - 42, width: 428, height: 32)
+        page.addSubview(dockTip)
+
+        let head = NSTextField(labelWithString: "Offline storage")
+        head.font = NSFont.systemFont(ofSize: 13, weight: .bold)
+        head.frame = NSRect(x: 16, y: top - 90, width: 440, height: 20)
+        page.addSubview(head)
+
+        let keep = checkbox("Save translations and audio on this Mac",
+                            get: { Settings.persistCache }, set: { Settings.persistCache = $0 })
+        keep.frame = NSRect(x: 16, y: top - 120, width: 440, height: 20)
+        page.addSubview(keep)
+
+        let tip = NSTextField(wrappingLabelWithString:
+            "A text or a sound you already translated or played comes back at once and works without internet. Up to 20,000 translations and 300 MB of audio are kept; the oldest are deleted first. Audio is saved only when you press Hear. The files are not encrypted, so keep this off if your texts may contain patient information.")
+        tip.font = NSFont.systemFont(ofSize: 11)
+        tip.textColor = NSColor.secondaryLabelColor
+        tip.frame = NSRect(x: 36, y: top - 215, width: 428, height: 88)
+        page.addSubview(tip)
+
+        let status = NSTextField(labelWithString: "")
+        status.font = NSFont.systemFont(ofSize: 12)
+        status.frame = NSRect(x: 36, y: top - 245, width: 428, height: 18)
+        page.addSubview(status)
+        refreshers.append { [weak status] in
+            let mb = Double(AudioDiskCache.totalBytes()) / 1_048_576
+            status?.stringValue = "Saved now: \(TranslationCache.savedCount()) translations, "
+                + String(format: "%.1f MB audio", mb)
+        }
+
+        let clear = NSButton(title: "Delete saved translations and audio", target: nil, action: nil)
+        clear.bezelStyle = .rounded
+        clear.frame = NSRect(x: 36, y: top - 285, width: 260, height: 28)
+        bag.bind(clear) { [weak self] in
+            TranslationCache.clearSaved()
+            self?.refreshAll()
+        }
+        page.addSubview(clear)
     }
 
     private func buildShortcut(_ page: NSView) {
