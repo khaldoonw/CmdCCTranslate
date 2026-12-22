@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        DockIcon.apply()
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -301,6 +302,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previewSynth.speak(u)
     }
 
+    /// Clicking the Dock icon (when it is shown) opens the translator window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if Settings.showInDock && !flag { openMainWindow() }
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        TranslationCache.flush()
+    }
+
     // MARK: Windows
 
     private func openSettings(tab: Int? = nil) {
@@ -509,6 +520,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(item("Launch at login", checked: LoginItem.isOn) {
             LoginItem.set(!LoginItem.isOn)
+        })
+
+        menu.addItem(item("Show icon in the Dock", checked: Settings.showInDock) {
+            Settings.showInDock.toggle()
+            DockIcon.apply()
+        })
+
+        menu.addItem(item("Save translations and audio (offline)", checked: Settings.persistCache) {
+            Settings.persistCache.toggle()
         })
 
         menu.addItem(item("Change shortcut…") { [weak self] in self?.openSettings(tab: 1) })
