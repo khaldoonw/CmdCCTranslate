@@ -94,14 +94,16 @@ struct StoredResult: Codable {
     var targetName: String
     var targetCode: String
     var alternatives: String
+    var source: String?          // the original text (shown in the list of saved items)
 
-    init(_ r: TranslationResult) {
+    init(_ r: TranslationResult, source: String) {
         text = r.text
         sourceName = r.sourceName
         sourceCode = r.sourceCode
         targetName = r.targetName
         targetCode = r.targetCode
         alternatives = r.alternatives
+        self.source = source
     }
 
     var result: TranslationResult {
@@ -161,7 +163,7 @@ enum TranslationCache {
         return nil
     }
 
-    static func set(_ key: String, _ value: TranslationResult) {
+    static func set(_ key: String, _ value: TranslationResult, source: String = "") {
         let k = CachePaths.hash(key)
         lock.lock()
         putMemory(k, value)
@@ -169,7 +171,7 @@ enum TranslationCache {
         if Settings.persistCache {
             loadDiskIfNeeded()
             if disk.items[k] == nil { disk.order.append(k) }
-            disk.items[k] = StoredResult(value)
+            disk.items[k] = StoredResult(value, source: source)
             while disk.order.count > diskLimit {
                 disk.items.removeValue(forKey: disk.order.removeFirst())
             }
@@ -204,6 +206,29 @@ enum TranslationCache {
         lock.lock(); defer { lock.unlock() }
         store.removeAll()
         order.removeAll()
+    }
+
+    /// All saved translations, newest first (for the "Saved translations" window).
+    static func savedEntries() -> [(key: String, source: String, result: StoredResult)] {
+        lock.lock(); defer { lock.unlock() }
+        loadDiskIfNeeded()
+        return disk.order.reversed().compactMap { k in
+            disk.items[k].map { (key: k, source: $0.source ?? "", result: $0) }
+        }
+    }
+
+    static func removeSaved(keys: [String]) {
+        lock.lock()
+        let gone = Set(keys)
+        for k in keys {
+            disk.items.removeValue(forKey: k)
+            store.removeValue(forKey: k)
+        }
+        disk.order.removeAll { gone.contains($0) }
+        order.removeAll { gone.contains($0) }
+        dirty = true
+        lock.unlock()
+        flush()
     }
 
     static func savedCount() -> Int {
