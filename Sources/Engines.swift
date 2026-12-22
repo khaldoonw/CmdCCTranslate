@@ -14,34 +14,6 @@ struct EngineError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Small in-memory cache of finished translations (cleared when the app quits).
-enum TranslationCache {
-    private static let lock = NSLock()
-    private static var store: [String: TranslationResult] = [:]
-    private static var order: [String] = []
-    private static let limit = 300
-
-    static func get(_ key: String) -> TranslationResult? {
-        lock.lock(); defer { lock.unlock() }
-        return store[key]
-    }
-
-    static func set(_ key: String, _ value: TranslationResult) {
-        lock.lock(); defer { lock.unlock() }
-        if store[key] == nil { order.append(key) }
-        store[key] = value
-        while order.count > limit {
-            store.removeValue(forKey: order.removeFirst())
-        }
-    }
-
-    static func clear() {
-        lock.lock(); defer { lock.unlock() }
-        store.removeAll()
-        order.removeAll()
-    }
-}
-
 enum Translator {
 
     // MARK: Entry points
