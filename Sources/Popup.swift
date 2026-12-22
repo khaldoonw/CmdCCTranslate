@@ -233,7 +233,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let scale = fontSize / 14
         let smallFont = NSFont.systemFont(ofSize: max(11, fontSize * 0.75))
         let controlSize: NSControl.ControlSize = scale > 1.25 ? .regular : .small
-        let pad: CGFloat = 16
+        let pad: CGFloat = 20
         let maxW: CGFloat = 380 * scale
         let maxTextH: CGFloat = capOverride ?? 340 * scale     // longer texts scroll
 
@@ -244,6 +244,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             let para = NSMutableParagraphStyle()
             para.alignment = isRTL ? .right : .left
             para.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
+            para.lineSpacing = max(2, fontSize * 0.16)
             let attr = NSAttributedString(string: sec.text, attributes: [
                 .font: NSFont.systemFont(ofSize: sec.compact ? fontSize * 0.85 : fontSize * 1.08,
                                          weight: sec.compact ? .regular : .medium),
@@ -280,8 +281,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
             if !sec.header.isEmpty {
                 let l = NSTextField(labelWithString: sec.header.uppercased())
-                l.font = NSFont.systemFont(ofSize: max(11, fontSize * 0.7), weight: .bold)
-                l.textColor = NSColor.controlAccentColor
+                l.attributedStringValue = NSAttributedString(string: sec.header.uppercased(), attributes: [
+                    .font: NSFont.systemFont(ofSize: max(11, fontSize * 0.68), weight: .bold),
+                    .foregroundColor: NSColor.controlAccentColor,
+                    .kern: 0.9
+                ])
                 l.sizeToFit()
                 part.header = l
             }
@@ -362,7 +366,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         content.material = .popover
         content.state = .active
         // A mask image gives the blurred background real rounded corners (no white corners).
-        content.maskImage = PopupController.roundedMask(radius: 16)
+        content.maskImage = PopupController.roundedMask(radius: PopupController.cornerRadius)
 
         var cursor = pad
         if !bottomButtons.isEmpty {
@@ -524,7 +528,15 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - shown.width - 4)
         origin.y = min(max(origin.y, visible.minY + 4), visible.maxY - shown.height - 4)
         panel.setFrameOrigin(origin)
+        let fresh = previousFrame == nil
+        if fresh { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
+        if fresh {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                panel.animator().alphaValue = 1
+            }
+        }
         self.panel = panel
         isConfiguring = false
 
@@ -543,7 +555,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     private func updateHandleCorners(_ host: NSView) {
         guard baseSize.width > 0 else { return }
-        let r = 16 * host.bounds.width / baseSize.width
+        let r = PopupController.cornerRadius * host.bounds.width / baseSize.width
         for case let h as ResizeHandle in host.subviews { h.cornerRadius = r }
     }
 
@@ -599,6 +611,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     /// Resizable rounded-rectangle mask for the blurred background.
+    static let cornerRadius: CGFloat = 18
+
     private static func roundedMask(radius: CGFloat) -> NSImage {
         let d = radius * 2 + 1
         let img = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
