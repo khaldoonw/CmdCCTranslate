@@ -135,6 +135,39 @@ enum Settings {
         set { d.set(min(max(newValue, 0.6), 3), forKey: "popupScale") }
     }
     /// true = the popup opens where the user last put it; false = it opens next to the mouse.
+    /// Your fixed translations ("term = translation", one per line).
+    static var glossary: String {
+        get { d.string(forKey: "glossary") ?? "" }
+        set { d.set(newValue, forKey: "glossary") }
+    }
+
+    /// With DeepL / OpenAI / Claude: show a quick Google translation first, then replace it. (Sends the text to Google.)
+    static var quickPreview: Bool {
+        get { d.bool(forKey: "quickPreview") }
+        set { d.set(newValue, forKey: "quickPreview") }
+    }
+
+    /// Gender, plural and genitive of German nouns (single words), from the German Wiktionary.
+    static var germanNounInfo: Bool {
+        get { (d.object(forKey: "germanNounInfo") as? Bool) ?? true }
+        set { d.set(newValue, forKey: "germanNounInfo") }
+    }
+
+    static var autoUpdateCheck: Bool {
+        get { (d.object(forKey: "autoUpdateCheck") as? Bool) ?? true }
+        set { d.set(newValue, forKey: "autoUpdateCheck") }
+    }
+
+    static var lastUpdateCheck: Double {
+        get { d.double(forKey: "lastUpdateCheck") }
+        set { d.set(newValue, forKey: "lastUpdateCheck") }
+    }
+
+    /// Playback speed for the saved/cloud voices (1 = normal), taken from the same speed setting as the system voice.
+    static var playbackRate: Float {
+        max(0.5, min(2.0, speechRate / AVSpeechUtteranceDefaultSpeechRate))
+    }
+
     /// Save translations and played audio on this Mac, so they work again without internet.
     static var persistCache: Bool {
         get { d.bool(forKey: "persistCache") }
