@@ -26,10 +26,37 @@ enum CachePaths {
     }
 }
 
+struct AudioMeta: Codable {
+    var text: String
+    var lang: String
+    var engine: String
+    var date: Date
+}
+
 /// Saved sounds (the "Hear" buttons with Google or OpenAI voices). Only sounds you actually played are saved.
+/// A small index file remembers which text each sound belongs to, so the list can show it and replay it.
 enum AudioDiskCache {
     /// Limit: the oldest files are deleted first.
     static let limitBytes = 300 * 1024 * 1024
+
+    private static var index: [String: AudioMeta] = [:]
+    private static var indexLoaded = false
+    private static var indexURL: URL { CachePaths.root.appendingPathComponent("audio-index.json") }
+
+    private static func loadIndex() {
+        if indexLoaded { return }
+        indexLoaded = true
+        if let data = try? Data(contentsOf: indexURL),
+           let m = try? JSONDecoder().decode([String: AudioMeta].self, from: data) {
+            index = m
+        }
+    }
+
+    private static func saveIndex() {
+        guard let data = try? JSONEncoder().encode(index) else { return }
+        try? data.write(to: indexURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: indexURL.path)
+    }
 
     private static func file(_ key: String) -> URL {
         CachePaths.audioDir.appendingPathComponent(CachePaths.hash(key) + ".mp3")
@@ -44,7 +71,7 @@ enum AudioDiskCache {
         return data
     }
 
-    static func set(_ key: String, _ data: Data) {
+    static func set(_ key: String, _ data: Data, text: String, lang: String, engine: String) {
         guard Settings.persistCache, !data.isEmpty else { return }
         let url = file(key)
         do {
@@ -53,6 +80,9 @@ enum AudioDiskCache {
         } catch {
             return
         }
+        loadIndex()
+        index[CachePaths.hash(key)] = AudioMeta(text: text, lang: lang, engine: engine, date: Date())
+        saveIndex()
         trim()
     }
 
@@ -71,17 +101,45 @@ enum AudioDiskCache {
         var all = entries()
         var total = all.reduce(0) { $0 + $1.size }
         guard total > limitBytes else { return }
+        loadIndex()
         all.sort { $0.date < $1.date }
         for e in all where total > limitBytes {
             try? FileManager.default.removeItem(at: e.url)
+            index.removeValue(forKey: e.url.deletingPathExtension().lastPathComponent)
             total -= e.size
         }
+        saveIndex()
     }
 
     static func totalBytes() -> Int { entries().reduce(0) { $0 + $1.size } }
 
+    /// All saved sounds, newest first (for the "Saved translations" window).
+    static func savedEntries() -> [(hash: String, meta: AudioMeta?, size: Int)] {
+        loadIndex()
+        return entries().sorted { $0.date > $1.date }.map { e in
+            let h = e.url.deletingPathExtension().lastPathComponent
+            return (hash: h, meta: index[h], size: e.size)
+        }
+    }
+
+    static func data(forHash hash: String) -> Data? {
+        try? Data(contentsOf: CachePaths.audioDir.appendingPathComponent(hash + ".mp3"))
+    }
+
+    static func remove(hashes: [String]) {
+        loadIndex()
+        for h in hashes {
+            try? FileManager.default.removeItem(at: CachePaths.audioDir.appendingPathComponent(h + ".mp3"))
+            index.removeValue(forKey: h)
+        }
+        saveIndex()
+    }
+
     static func clear() {
         for e in entries() { try? FileManager.default.removeItem(at: e.url) }
+        index.removeAll()
+        indexLoaded = true
+        try? FileManager.default.removeItem(at: indexURL)
     }
 }
 
