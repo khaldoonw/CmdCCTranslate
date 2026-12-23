@@ -42,6 +42,10 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
+# Build number (the GitHub workflow passes its run number; it is used to detect newer releases)
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-1}" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 2.2" "$APP/Contents/Info.plist"
+
 # Ad-hoc sign so macOS runs it
 codesign --force --deep --sign - "$APP"
 
