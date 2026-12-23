@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         DockIcon.apply()
+        Task { @MainActor in await UpdateChecker.check(manual: false) }
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -204,6 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastExtra = nil
         popup.resetPosition()
         popup.showLoading(near: point)
+        if Settings.quickPreview && Settings.engine != .google {
+            // Fast Google translation first; the real result replaces it when it arrives.
+            Task { @MainActor in
+                guard let quick = try? await Translator.quickGoogle(text) else { return }
+                guard gen == self.generation, self.popup.isShowing, self.lastResults.isEmpty else { return }
+                self.present([quick], original: text, near: point)
+            }
+        }
         Task { @MainActor in
             do {
                 let results = try await Translator.translateAll(text)
@@ -530,6 +539,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(item("Save translations and audio (offline)", checked: Settings.persistCache) {
             Settings.persistCache.toggle()
+        })
+
+        menu.addItem(item("German nouns: der/die/das and plural", checked: Settings.germanNounInfo) {
+            Settings.germanNounInfo.toggle()
+        })
+
+        menu.addItem(item("Quick preview first (sends text to Google)", checked: Settings.quickPreview) {
+            Settings.quickPreview.toggle()
+        })
+
+        menu.addItem(item("Check for updates…") {
+            Task { @MainActor in await UpdateChecker.check(manual: true) }
         })
 
         menu.addItem(item("Change shortcut…") { [weak self] in self?.openSettings(tab: 1) })
