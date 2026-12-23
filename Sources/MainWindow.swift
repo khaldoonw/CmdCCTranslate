@@ -418,7 +418,7 @@ final class MainWindowController: NSWindowController {
                 let data: Data
                 switch Settings.ttsEngine {
                 case .openai:
-                    data = try await OpenAISpeech.synthesize(text)
+                    data = try await CloudVoice.openAIOrGoogle(text, languageCode: code)
                 case .google:
                     if code.isEmpty { throw EngineError(message: "No Google voice for this language.") }
                     data = try await GoogleSpeech.synthesize(text, languageCode: code)
@@ -427,6 +427,8 @@ final class MainWindowController: NSWindowController {
                 }
                 if Task.isCancelled { return }
                 let p = try AVAudioPlayer(data: data)
+                p.enableRate = true
+                p.rate = Settings.playbackRate
                 self.player = p
                 self.speechTask = nil
                 self.statusLabel.stringValue = ""
