@@ -746,7 +746,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 } else {
                     switch engine {
                     case .openai:
-                        data = try await OpenAISpeech.synthesize(text)
+                        data = try await CloudVoice.openAIOrGoogle(text, languageCode: code)
                     case .google:
                         if code.isEmpty { throw EngineError(message: "No Google voice for this language.") }
                         data = try await GoogleSpeech.synthesize(text, languageCode: code)
@@ -759,6 +759,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 }
                 if Task.isCancelled { return }
                 let p = try AVAudioPlayer(data: data)
+                p.enableRate = true
+                p.rate = Settings.playbackRate
                 p.delegate = self
                 self.player = p
                 self.speechTask = nil
