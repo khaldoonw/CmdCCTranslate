@@ -24,6 +24,7 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
     private let bag = ClosureBag()
     private var rows: [Row] = []
     private var player: AVAudioPlayer?
+    private let review = ReviewWindowController()
 
     /// Called after something was deleted (so other windows can refresh their numbers).
     var onChange: (() -> Void)?
@@ -47,11 +48,11 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
         table.addTableColumn(c)
     }
 
-    private func button(_ title: String, x: CGFloat, width: CGFloat, mask: NSView.AutoresizingMask = [],
+    private func button(_ title: String, x: CGFloat, y: CGFloat = 14, width: CGFloat, mask: NSView.AutoresizingMask = [],
                         _ action: @escaping () -> Void) -> NSButton {
         let b = NSButton(title: title, target: nil, action: nil)
         b.bezelStyle = .rounded
-        b.frame = NSRect(x: x, y: 14, width: width, height: 28)
+        b.frame = NSRect(x: x, y: y, width: width, height: 28)
         b.autoresizingMask = mask
         bag.bind(b, action)
         return b
@@ -85,7 +86,7 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
         table.target = self
         table.doubleAction = #selector(rowDoubleClicked)
 
-        let scroll = NSScrollView(frame: NSRect(x: 16, y: 56, width: 708, height: 376))
+        let scroll = NSScrollView(frame: NSRect(x: 16, y: 92, width: 708, height: 340))
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
@@ -93,20 +94,26 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
         content.addSubview(scroll)
 
         playButton.bezelStyle = .rounded
-        playButton.frame = NSRect(x: 16, y: 14, width: 80, height: 28)
+        playButton.frame = NSRect(x: 16, y: 54, width: 80, height: 28)
         bag.bind(playButton) { [weak self] in self?.togglePlay() }
         content.addSubview(playButton)
 
         deleteSelected.bezelStyle = .rounded
-        deleteSelected.frame = NSRect(x: 102, y: 14, width: 130, height: 28)
+        deleteSelected.frame = NSRect(x: 102, y: 54, width: 130, height: 28)
         bag.bind(deleteSelected) { [weak self] in self?.removeSelected() }
         content.addSubview(deleteSelected)
 
-        content.addSubview(button("Delete all translations…", x: 238, width: 190) { [weak self] in
+        content.addSubview(button("Delete all translations…", x: 238, y: 54, width: 190) { [weak self] in
             self?.confirmDeleteAll()
         })
-        content.addSubview(button("Delete voices…", x: 434, width: 120) { [weak self] in
+        content.addSubview(button("Delete voices…", x: 434, y: 54, width: 120) { [weak self] in
             self?.confirmDeleteAudio()
+        })
+        content.addSubview(button("Export for Anki…", x: 16, width: 150) { [weak self] in
+            self?.exportForAnki()
+        })
+        content.addSubview(button("Review cards…", x: 172, width: 130) { [weak self] in
+            self?.startReview()
         })
         content.addSubview(button("Close", x: 644, width: 80, mask: [.minXMargin]) { [weak self] in
             self?.stopPlayback()
@@ -206,6 +213,8 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
             return
         }
         p.delegate = self
+        p.enableRate = true
+        p.rate = Settings.playbackRate
         player = p
         p.play()
         updateButtons()
@@ -216,6 +225,59 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
             self?.player = nil
             self?.updateButtons()
         }
+    }
+
+    // MARK: Study
+
+    /// Saved translations that still know their original text.
+    private func cards() -> [(front: String, back: String, frontLang: String, frontCode: String)] {
+        TranslationCache.savedEntries().compactMap { e in
+            let src = e.source.trimmed
+            guard !src.isEmpty else { return nil }
+            return (src, e.result.text, e.result.sourceName, e.result.sourceCode)
+        }
+    }
+
+    /// Tab-separated text file that Anki imports directly (File > Import).
+    private func exportForAnki() {
+        let list = cards()
+        guard !list.isEmpty else {
+            let a = NSAlert()
+            a.messageText = "Nothing to export yet"
+            a.informativeText = "Turn on \"Save translations and audio on this Mac\" (Settings > More). Translations you make afterwards can be exported."
+            a.runModal()
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "CmdCC-translations-for-Anki.txt"
+        panel.message = "In Anki: File > Import, choose this file. Front = original, Back = translation."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        func clean(_ t: String) -> String {
+            t.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+        }
+        var out = "#separator:tab\n#html:false\n"
+        for c in list.reversed() { out += clean(c.front) + "\t" + clean(c.back) + "\n" }
+        do {
+            try out.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            let a = NSAlert()
+            a.messageText = "Could not save the file"
+            a.informativeText = error.localizedDescription
+            a.runModal()
+        }
+    }
+
+    private func startReview() {
+        let list = cards()
+        guard !list.isEmpty else {
+            let a = NSAlert()
+            a.messageText = "No cards yet"
+            a.informativeText = "Turn on \"Save translations and audio on this Mac\" (Settings > More). Translations you make afterwards become cards."
+            a.runModal()
+            return
+        }
+        review.start(list)
     }
 
     // MARK: Deleting
