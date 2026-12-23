@@ -29,3 +29,18 @@ enum OpenAISpeech {
         return data
     }
 }
+
+
+/// Uses the OpenAI voice and, if OpenAI cannot be used (its speech models are shut down on 6 Jan 2027),
+/// the free Google voice instead, when the language has one.
+enum CloudVoice {
+    static func openAIOrGoogle(_ text: String, languageCode: String) async throws -> Data {
+        do {
+            return try await OpenAISpeech.synthesize(text)
+        } catch {
+            if Task.isCancelled { throw error }
+            guard !languageCode.isEmpty else { throw error }
+            return try await GoogleSpeech.synthesize(text, languageCode: languageCode)
+        }
+    }
+}
