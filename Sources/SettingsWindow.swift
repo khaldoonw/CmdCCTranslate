@@ -20,6 +20,7 @@ final class SettingsWindowController: NSWindowController {
     private let openaiSpeechModel = NSTextField()
     private let claudeModel = NSTextField()
     private let instructionsView = NSTextView()
+    private let glossaryView = NSTextView()
 
     private var tabs = NSTabView()
     private var recorder: Any?          // key monitor while a new shortcut is being recorded
@@ -121,8 +122,10 @@ final class SettingsWindowController: NSWindowController {
         buildAI(ai)
         let more = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildMore(more)
+        let glossary = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
+        buildGlossary(glossary)
 
-        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai), ("More", more)] {
+        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai), ("More", more), ("Glossary", glossary)] {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             item.view = page
@@ -208,6 +211,24 @@ final class SettingsWindowController: NSWindowController {
         page.addSubview(resetSize)
     }
 
+    private func buildGlossary(_ page: NSView) {
+        let title = NSTextField(labelWithString: "Your own fixed translations")
+        title.font = NSFont.systemFont(ofSize: 13, weight: .bold)
+        title.frame = NSRect(x: 16, y: top, width: 440, height: 20)
+        page.addSubview(title)
+
+        let tip = NSTextField(wrappingLabelWithString:
+            "One per line, like:  Cholecystektomie = استئصال المرارة\nA text that is exactly one of these terms is answered from this list, even without internet. With the OpenAI and Claude engines the whole list is also given to the AI, so it is used inside sentences. With Google and DeepL it works only for exact terms. The list applies to every target language, so it suits one language pair best. Lines starting with # are ignored. Press Save when you finish.")
+        tip.font = NSFont.systemFont(ofSize: 11)
+        tip.textColor = NSColor.secondaryLabelColor
+        tip.frame = NSRect(x: 16, y: top - 118, width: 448, height: 112)
+        page.addSubview(tip)
+
+        let scroll = UI.textArea(glossaryView, frame: NSRect(x: 16, y: 20, width: 448, height: 280), editable: true)
+        glossaryView.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        page.addSubview(scroll)
+    }
+
     private func buildMore(_ page: NSView) {
         let dock = checkbox("Show the app icon in the Dock",
                             get: { Settings.showInDock },
@@ -275,6 +296,26 @@ final class SettingsWindowController: NSWindowController {
             }
         }
         page.addSubview(clear)
+
+        let extras = NSTextField(labelWithString: "Extras")
+        extras.font = NSFont.systemFont(ofSize: 13, weight: .bold)
+        extras.frame = NSRect(x: 16, y: top - 330, width: 440, height: 20)
+        page.addSubview(extras)
+
+        let noun = checkbox("German nouns: show der/die/das, plural and genitive",
+                            get: { Settings.germanNounInfo }, set: { Settings.germanNounInfo = $0 })
+        noun.frame = NSRect(x: 16, y: top - 358, width: 448, height: 20)
+        page.addSubview(noun)
+
+        let quick = checkbox("Quick preview first with DeepL/OpenAI/Claude (sends text to Google)",
+                             get: { Settings.quickPreview }, set: { Settings.quickPreview = $0 })
+        quick.frame = NSRect(x: 16, y: top - 386, width: 448, height: 20)
+        page.addSubview(quick)
+
+        let upd = checkbox("Check for updates automatically (once a day)",
+                           get: { Settings.autoUpdateCheck }, set: { Settings.autoUpdateCheck = $0 })
+        upd.frame = NSRect(x: 16, y: top - 414, width: 448, height: 20)
+        page.addSubview(upd)
     }
 
     private func buildShortcut(_ page: NSView) {
@@ -511,6 +552,7 @@ final class SettingsWindowController: NSWindowController {
         openaiSpeechModel.stringValue = Settings.openAISpeechModel
         claudeModel.stringValue = Settings.claudeModel
         instructionsView.string = Settings.instructions
+        glossaryView.string = Settings.glossary
         NSApp.activate(ignoringOtherApps: true)
         window?.center()
         showWindow(nil)
@@ -538,6 +580,8 @@ final class SettingsWindowController: NSWindowController {
         if !os.isEmpty { Settings.openAISpeechModel = os }
         if !cm.isEmpty { Settings.claudeModel = cm }
         Settings.instructions = instructionsView.string
+        Settings.glossary = glossaryView.string
+        TranslationCache.clear()
         onChange?()
         window?.close()
     }
