@@ -1,5 +1,5 @@
 // Generates the app icon PNGs into the folder given as the first argument.
-// Design: two overlapping speech bubbles ("A" and "文") on a modern violet-to-cyan gradient.
+// Design: a simple "A ⇄ 文" mark on a violet-to-cyan gradient.
 import AppKit
 
 let outDir = CommandLine.arguments[1]
@@ -48,26 +48,26 @@ func png(size: Int) -> Data {
     NSGradient(colors: [violet, blue, cyan], atLocations: [0, 0.5, 1], colorSpace: .deviceRGB)!
         .draw(in: bg, angle: -50)
 
-    // Back bubble (upper left, see-through white) with "A".
-    let backRect = NSRect(x: s * 0.17, y: s * 0.50, width: s * 0.43, height: s * 0.30)
-    let back = bubble(backRect, tailX: s * 0.24, tailDown: s * 0.10, tailW: s * 0.10, left: true, radius: s * 0.09)
-    NSColor.white.withAlphaComponent(0.55).setFill()
-    back.fill()
-    drawGlyph("A", in: backRect, size: s * 0.20, color: NSColor(calibratedRed: 0.22, green: 0.18, blue: 0.62, alpha: 0.95))
-
-    // Front bubble (lower right, solid white) with "文".
-    let frontRect = NSRect(x: s * 0.36, y: s * 0.26, width: s * 0.47, height: s * 0.32)
-    let front = bubble(frontRect, tailX: s * 0.62, tailDown: s * 0.10, tailW: s * 0.10, left: false, radius: s * 0.10)
-    NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
-    shadow.shadowOffset = NSSize(width: 0, height: -s * 0.015)
-    shadow.shadowBlurRadius = s * 0.035
-    shadow.set()
-    NSColor.white.setFill()
-    front.fill()
-    NSGraphicsContext.restoreGraphicsState()
-    drawGlyph("文", in: frontRect, size: s * 0.21, color: NSColor(calibratedRed: 0.14, green: 0.36, blue: 0.92, alpha: 1))
+    // Simple mark: big "A" and "文" with a double arrow between them.
+    let white = NSColor.white
+    let rowY = s * 0.30
+    drawGlyph("A", in: NSRect(x: s * 0.13, y: rowY, width: s * 0.30, height: s * 0.40), size: s * 0.34, color: white)
+    drawGlyph("\u{6587}", in: NSRect(x: s * 0.57, y: rowY, width: s * 0.30, height: s * 0.40), size: s * 0.32, color: white)
+    // Arrows between the letters.
+    let midY = s * 0.50
+    let x0 = s * 0.42, x1 = s * 0.58, hd = s * 0.035
+    let arrows = NSBezierPath()
+    arrows.lineWidth = s * 0.028
+    arrows.lineCapStyle = .round
+    arrows.lineJoinStyle = .round
+    // upper arrow pointing right
+    arrows.move(to: NSPoint(x: x0, y: midY + s * 0.03)); arrows.line(to: NSPoint(x: x1, y: midY + s * 0.03))
+    arrows.move(to: NSPoint(x: x1 - hd, y: midY + s * 0.03 + hd)); arrows.line(to: NSPoint(x: x1, y: midY + s * 0.03)); arrows.line(to: NSPoint(x: x1 - hd, y: midY + s * 0.03 - hd))
+    // lower arrow pointing left
+    arrows.move(to: NSPoint(x: x0, y: midY - s * 0.03)); arrows.line(to: NSPoint(x: x1, y: midY - s * 0.03))
+    arrows.move(to: NSPoint(x: x0 + hd, y: midY - s * 0.03 + hd)); arrows.line(to: NSPoint(x: x0, y: midY - s * 0.03)); arrows.line(to: NSPoint(x: x0 + hd, y: midY - s * 0.03 - hd))
+    white.withAlphaComponent(0.9).setStroke()
+    arrows.stroke()
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
