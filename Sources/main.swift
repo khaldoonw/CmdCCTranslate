@@ -47,13 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let img = (NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "Translate")
-            ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Translate")) {
-            img.isTemplate = true
-            statusItem.button?.image = img
-        } else {
-            statusItem.button?.title = "🌐"
-        }
+        statusItem.button?.image = nil
+        statusItem.button?.attributedTitle = NSAttributedString(string: "A\u{21C4}\u{6587}", attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold)
+        ])
         rebuildMenu()
 
         popup.onCopied = { [weak self] in self?.resetDetection() }
