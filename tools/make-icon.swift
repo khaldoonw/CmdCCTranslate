@@ -42,32 +42,25 @@ func png(size: Int) -> Data {
     // Background: rounded square with a diagonal gradient.
     let rect = NSRect(x: s * 0.06, y: s * 0.06, width: s * 0.88, height: s * 0.88)
     let bg = NSBezierPath(roundedRect: rect, xRadius: s * 0.2, yRadius: s * 0.2)
-    let violet = NSColor(calibratedRed: 0.42, green: 0.20, blue: 0.90, alpha: 1)
-    let blue = NSColor(calibratedRed: 0.17, green: 0.40, blue: 0.97, alpha: 1)
-    let cyan = NSColor(calibratedRed: 0.10, green: 0.78, blue: 0.92, alpha: 1)
+    let violet = NSColor(calibratedRed: 0.063, green: 0.725, blue: 0.506, alpha: 1)
+    let blue = NSColor(calibratedRed: 0.045, green: 0.51, blue: 0.54, alpha: 1)
+    let cyan = NSColor(calibratedRed: 0.02, green: 0.47, blue: 0.55, alpha: 1)
     NSGradient(colors: [violet, blue, cyan], atLocations: [0, 0.5, 1], colorSpace: .deviceRGB)!
         .draw(in: bg, angle: -50)
 
-    // Simple mark: big "A" and "文" with a double arrow between them.
-    let white = NSColor.white
-    let rowY = s * 0.30
-    drawGlyph("A", in: NSRect(x: s * 0.13, y: rowY, width: s * 0.30, height: s * 0.40), size: s * 0.34, color: white)
-    drawGlyph("\u{6587}", in: NSRect(x: s * 0.57, y: rowY, width: s * 0.30, height: s * 0.40), size: s * 0.32, color: white)
-    // Arrows between the letters.
-    let midY = s * 0.50
-    let x0 = s * 0.42, x1 = s * 0.58, hd = s * 0.035
-    let arrows = NSBezierPath()
-    arrows.lineWidth = s * 0.028
-    arrows.lineCapStyle = .round
-    arrows.lineJoinStyle = .round
-    // upper arrow pointing right
-    arrows.move(to: NSPoint(x: x0, y: midY + s * 0.03)); arrows.line(to: NSPoint(x: x1, y: midY + s * 0.03))
-    arrows.move(to: NSPoint(x: x1 - hd, y: midY + s * 0.03 + hd)); arrows.line(to: NSPoint(x: x1, y: midY + s * 0.03)); arrows.line(to: NSPoint(x: x1 - hd, y: midY + s * 0.03 - hd))
-    // lower arrow pointing left
-    arrows.move(to: NSPoint(x: x0, y: midY - s * 0.03)); arrows.line(to: NSPoint(x: x1, y: midY - s * 0.03))
-    arrows.move(to: NSPoint(x: x0 + hd, y: midY - s * 0.03 + hd)); arrows.line(to: NSPoint(x: x0, y: midY - s * 0.03)); arrows.line(to: NSPoint(x: x0 + hd, y: midY - s * 0.03 - hd))
-    white.withAlphaComponent(0.9).setStroke()
-    arrows.stroke()
+    // One big white speech bubble with "A" and a Japanese/Chinese-style letter next to it.
+    let bubbleRect = NSRect(x: s * 0.21, y: s * 0.38, width: s * 0.58, height: s * 0.38)
+    let bub = bubble(bubbleRect, tailX: s * 0.31, tailDown: s * 0.12, tailW: s * 0.12, left: true, radius: s * 0.12)
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+    shadow.shadowOffset = NSSize(width: 0, height: -s * 0.015)
+    shadow.shadowBlurRadius = s * 0.035
+    shadow.set()
+    NSColor.white.setFill()
+    bub.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    drawGlyph("A\u{3042}", in: bubbleRect, size: s * 0.25, color: NSColor(calibratedRed: 0.03, green: 0.51, blue: 0.47, alpha: 1))
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
