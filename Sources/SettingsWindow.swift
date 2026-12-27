@@ -209,7 +209,7 @@ final class SettingsWindowController: NSWindowController {
         let resetSize = NSButton(title: "Reset popup size", target: nil, action: nil)
         resetSize.bezelStyle = .rounded
         resetSize.frame = NSRect(x: 326, y: top - 392, width: 138, height: 28)
-        bag.bind(resetSize) { Settings.popupScale = 1 }
+        bag.bind(resetSize) { Settings.popupScale = 1; Settings.popupWidth = 0; Settings.popupMaxHeight = 0 }
         page.addSubview(resetSize)
     }
 
