@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount = NSPasteboard.general.changeCount
     private var lastCopyTime: Date?
+    private var lastChangeTime: Date?
     private var timer: Timer?
     private var settingsController: SettingsWindowController?
     private var mainController: MainWindowController?
@@ -111,31 +112,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func resetDetection() {
         lastChangeCount = pasteboard.changeCount
         lastCopyTime = nil
+        lastChangeTime = nil
     }
 
     private func tick() {
         let c = pasteboard.changeCount
         guard c != lastChangeCount else { return }
-        let jump = c - lastChangeCount
         lastChangeCount = c
-        guard Settings.doubleCopyEnabled else { lastCopyTime = nil; return }
+        guard Settings.doubleCopyEnabled else { lastCopyTime = nil; lastChangeTime = nil; return }
         let now = Date()
-        // Some apps (Acrobat, browsers, Office) write the clipboard twice for ONE Cmd+C.
-        // Two changes at once, or less than 0.12 s apart, are therefore one copy, not two.
-        if jump > 1 {
+        // Some apps (Acrobat, browsers, Office) write the clipboard several times for ONE Cmd+C.
+        // Changes less than 0.12 s after the previous change belong to the same copy.
+        let sameCopy = lastChangeTime.map { now.timeIntervalSince($0) < 0.12 } ?? false
+        lastChangeTime = now
+        if sameCopy { return }
+        if let t = lastCopyTime, now.timeIntervalSince(t) < Settings.copyWindow {
+            lastCopyTime = nil
+            translateClipboard()
+        } else {
             lastCopyTime = now
-            return
         }
-        if let t = lastCopyTime {
-            let gap = now.timeIntervalSince(t)
-            if gap < 0.12 { return }
-            if gap < Settings.copyWindow {
-                lastCopyTime = nil
-                translateClipboard()
-                return
-            }
-        }
-        lastCopyTime = now
     }
 
     // MARK: Custom shortcut
