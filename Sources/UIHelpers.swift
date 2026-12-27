@@ -74,6 +74,8 @@ final class ResizeHandle: NSView {
     let h: Int
     let v: Int
     var onDrag: ((_ startFrame: NSRect, _ h: Int, _ v: Int, _ dx: CGFloat, _ dy: CGFloat) -> Void)?
+    var onBegin: ((_ h: Int, _ v: Int) -> Void)?
+    var onEnd: (() -> Void)?
     private var startFrame = NSRect.zero
     private var startMouse = NSPoint.zero
 
@@ -120,7 +122,10 @@ final class ResizeHandle: NSView {
     override func mouseDown(with event: NSEvent) {
         startFrame = window?.frame ?? .zero
         startMouse = NSEvent.mouseLocation
+        onBegin?(h, v)
     }
+
+    override func mouseUp(with event: NSEvent) { onEnd?() }
 
     override func mouseDragged(with event: NSEvent) {
         let m = NSEvent.mouseLocation
