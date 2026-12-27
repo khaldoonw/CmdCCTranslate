@@ -67,6 +67,12 @@ enum Translator {
 
         if let hit = TranslationCache.get(key) { return hit }
 
+        // When the source language is set to German, look the noun up at the same time as the
+        // translation instead of after it (this was the main cause of slow popups).
+        let nounTask: Task<String?, Never>? =
+            (withAlternatives && Settings.germanNounInfo && Settings.sourceLang == "de" && isSingleWord(input))
+            ? Task { await GermanNoun.info(for: input) } : nil
+
         var r: TranslationResult
         do {
             r = try await translateCore(input, targetOverride: targetOverride)
@@ -79,7 +85,7 @@ enum Translator {
             r.alternatives = Alternatives.text(for: input, target: r.targetCode, excluding: r.text)
         }
         if withAlternatives, Settings.germanNounInfo, isGerman(r, input: input), isSingleWord(input),
-           let info = await GermanNoun.info(for: input) {
+           let info = await (nounTask?.value ?? GermanNoun.info(for: input)) {
             r.alternatives = r.alternatives.isEmpty ? info : info + "\n" + r.alternatives
         }
         TranslationCache.set(key, r, source: input)
@@ -97,6 +103,13 @@ enum Translator {
         if Languages.baseCode(r.sourceCode) == "de" { return true }
         if r.sourceCode.isEmpty && r.sourceName.lowercased().hasPrefix("german") { return true }
         return r.sourceCode.isEmpty && r.sourceName.isEmpty && Settings.sourceLang == "de"
+    }
+
+    /// Translation with a specific engine (used for the optional second translation in the popup).
+    static func translateWith(_ engine: Engine, _ input: String, target: String?) async throws -> TranslationResult {
+        var r = try await translateCore(input, targetOverride: target, engineOverride: engine)
+        r.alternatives = ""
+        return r
     }
 
     /// A fast Google translation of the main target language (used for the optional quick preview).
