@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastPoint = NSPoint.zero
     private var lastResults: [TranslationResult] = []
     private var lastExtra: PopupSection?
+    private var lastSecond: PopupSection?    // optional second translation from another engine
+    private var secondToken = 0
     /// Increases whenever a new translation / explanation starts, so late answers of older requests are ignored.
     private var generation = 0
     private var askedAccessibility = false
@@ -59,6 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.onCopied = { [weak self] in self?.resetDetection() }
         popup.onLanguageChange = { [weak self] index, code in self?.retranslate(index: index, to: code) }
         popup.onExplain = { [weak self] kind in self?.explain(kind) }
+        popup.onSourceChange = { [weak self] code in self?.changeSource(code) }
+        popup.onSubmitText = { [weak self] text in
+            guard let self = self else { return }
+            self.startTranslation(text, near: self.lastPoint, fresh: false)
+        }
         lastChangeCount = pasteboard.changeCount
         applyShortcutSettings()
 
@@ -196,14 +203,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func translateClipboard() {
         guard let text = pasteboard.string(forType: .string)?.trimmed, !text.isEmpty else { return }
+        Settings.sourceOverride = nil     // a source language chosen in the popup lasts only for that text
+        startTranslation(text, near: NSEvent.mouseLocation, fresh: true)
+    }
+
+    /// Starts a translation of `text`. `fresh` = a new copy (the popup opens next to the mouse again);
+    /// otherwise the popup stays where it is (text typed in the popup, or another source language).
+    private func startTranslation(_ text: String, near point: NSPoint, fresh: Bool) {
         generation += 1
         let gen = generation
-        let point = NSEvent.mouseLocation
         lastOriginal = text
         lastPoint = point
         lastResults = []
         lastExtra = nil
-        popup.resetPosition()
+        lastSecond = nil
+        secondToken += 1
+        if fresh { popup.resetPosition() }
         popup.showLoading(near: point)
         if Settings.quickPreview && Settings.engine != .google {
             // Fast Google translation first; the real result replaces it when it arrives.
@@ -220,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard gen == self.generation, self.popup.isShowing else { return }
                 self.lastResults = results
                 self.present(results, original: text, near: point)
+                self.loadSecond(text: text, results: results)
                 if Settings.saveHistory {
                     for r in results {
                         History.add(HistoryItem(source: text, translation: r.text,
@@ -235,15 +251,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ results: [TranslationResult], original: String, near point: NSPoint) {
-        let sections = results.map { r -> PopupSection in
+        var sections = results.map { r -> PopupSection in
             let header = r.sourceName.isEmpty ? "→ \(r.targetName)" : "\(r.sourceName) → \(r.targetName)"
             return PopupSection(header: header, text: r.text,
                                 speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode,
                                 note: r.alternatives)
         }
+        if let second = lastSecond { sections.append(second) }
         popup.show(sections: sections, original: original,
                    originalSpeech: Languages.speech(for: results.first?.sourceCode ?? ""), near: point,
                    extra: lastExtra, wordMode: isSingleWord(original))
+    }
+
+    /// Optional: the same text translated by a second engine, added below the main translation.
+    private func loadSecond(text: String, results: [TranslationResult]) {
+        guard Settings.popupSecondEngine, Settings.secondEngine != Settings.engine,
+              let first = results.first else { return }
+        secondToken += 1
+        let token = secondToken
+        let eng = Settings.secondEngine
+        let name = eng.title.components(separatedBy: " (").first ?? eng.title
+        lastSecond = PopupSection(header: name, text: "…", speech: nil, targetCode: "",
+                                  controls: false, compact: true)
+        present(lastResults, original: text, near: lastPoint)
+        Task { @MainActor in
+            let section: PopupSection
+            do {
+                let r = try await Translator.translateWith(eng, text, target: first.targetCode)
+                section = PopupSection(header: "\(name) · \(r.targetName)", text: r.text,
+                                       speech: Languages.speech(for: r.targetCode), targetCode: "")
+            } catch {
+                section = PopupSection(header: name, text: error.localizedDescription, speech: nil,
+                                       targetCode: "", controls: false, compact: true)
+            }
+            guard token == self.secondToken, self.lastOriginal == text, self.popup.isShowing,
+                  !self.lastResults.isEmpty else { return }
+            self.lastSecond = section
+            self.present(self.lastResults, original: text, near: self.lastPoint)
+        }
+    }
+
+    /// The user picked another source language in the popup: translate the same text again.
+    private func changeSource(_ code: String) {
+        let text = lastOriginal
+        guard !text.isEmpty else { return }
+        Settings.sourceOverride = code
+        startTranslation(text, near: lastPoint, fresh: false)
     }
 
     private func isSingleWord(_ s: String) -> Bool {
@@ -285,6 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let point = lastPoint
         let current = lastResults
         guard !text.isEmpty, index >= 0, index < current.count else { return }
+        if index == 0 { lastSecond = nil; secondToken += 1 }
         generation += 1
         let gen = generation
         popup.showLoading(near: point)
@@ -296,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 updated[index] = r
                 self.lastResults = updated
                 self.present(updated, original: text, near: point)
+                if index == 0 { self.loadSecond(text: text, results: updated) }
             } catch {
                 guard gen == self.generation, self.popup.isShowing else { return }
                 self.popup.show(header: "Error", text: error.localizedDescription, speech: nil, near: point)
@@ -513,6 +568,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.lastPoint = point
                     self.lastResults = [r]
                     self.lastExtra = nil
+                    self.lastSecond = nil
+                    self.secondToken += 1
                     self.present([r], original: h.source, near: point)
                 }
                 it.toolTip = h.source
