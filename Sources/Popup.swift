@@ -264,12 +264,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private func display(sections newSections: [PopupSection], controls: Bool, original: String,
                          originalSpeech: String?, near point: NSPoint, wordMode: Bool = false,
                          capOverride: CGFloat? = nil, keepFrame: NSRect? = nil,
-                         forcedInner: CGFloat? = nil, forceKeep: Bool = false) {
+                         forcedInner: CGFloat? = nil, forceKeep: Bool = false, inPlace: Bool = false) {
         // Rebuilding the popup (language change, explanation) keeps the place where the user dragged it.
         let previousFrame = panel?.frame ?? keepFrame
         let reuseFrame = (userMoved || forceKeep) && previousFrame != nil
         lastLayout = (controls, wordMode, point)
-        close()
+        // In place: the same window gets new content (used while an edge is dragged, so the drag goes on).
+        let livePanel: NSPanel? = inPlace ? panel : nil
+        if livePanel == nil {
+            close()
+        } else {
+            stopAllSpeech()
+            speakButtons = []
+            originalButton = nil
+            originalButton2 = nil
+            inputField = nil
+        }
         sections = newSections
         originalText = original
         originalSpeechLang = originalSpeech
@@ -468,7 +478,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 display(sections: newSections, controls: controls, original: original,
                         originalSpeech: originalSpeech, near: point, wordMode: wordMode,
                         capOverride: capOverride, keepFrame: previousFrame,
-                        forcedInner: minInner, forceKeep: forceKeep)
+                        forcedInner: minInner, forceKeep: forceKeep, inPlace: livePanel != nil)
                 return
             }
             innerW = w
@@ -561,16 +571,16 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0, i == 0 ? closeBtn.frame.height : 0)
                 let base = cursor + 6
                 if let h = p.header {
-                    h.frame.origin = NSPoint(x: pad, y: base + (rowH - h.frame.height) / 2)
+                    h.frame.origin = NSPoint(x: pad + (i == 0 ? closeW : 0), y: base + (rowH - h.frame.height) / 2)
                     content.addSubview(h)
                 }
-                let rightEdge = pad + innerW - (i == 0 ? closeW : 0)
+                let rightEdge = pad + innerW
                 if let pb = p.popup {
                     pb.frame.origin = NSPoint(x: rightEdge - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
                     content.addSubview(pb)
                 }
                 if i == 0 {
-                    closeBtn.frame.origin = NSPoint(x: pad + innerW - closeBtn.frame.width,
+                    closeBtn.frame.origin = NSPoint(x: pad,
                                                     y: base + (rowH - closeBtn.frame.height) / 2)
                     content.addSubview(closeBtn)
                 }
@@ -622,7 +632,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 display(sections: newSections, controls: controls, original: original,
                         originalSpeech: originalSpeech, near: point, wordMode: wordMode,
                         capOverride: newCap, keepFrame: previousFrame,
-                        forcedInner: forcedInner, forceKeep: forceKeep)
+                        forcedInner: forcedInner, forceKeep: forceKeep, inPlace: livePanel != nil)
                 return
             }
         }
@@ -633,6 +643,24 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let shown = NSSize(width: size.width * userScale, height: size.height * userScale)
         content.frame = NSRect(origin: .zero, size: shown)
         content.setBoundsSize(size)
+
+        if let live = livePanel, let host = live.contentView {
+            scaledContent?.removeFromSuperview()
+            host.addSubview(content, positioned: .below, relativeTo: host.subviews.first)
+            baseSize = size
+            scaledContent = content
+            isConfiguring = true
+            var o = NSPoint(x: live.frame.minX, y: live.frame.maxY - shown.height)
+            o.x = min(max(o.x, visible.minX + 4), visible.maxX - shown.width - 4)
+            o.y = min(max(o.y, visible.minY + 4), visible.maxY - shown.height - 4)
+            live.setFrame(NSRect(origin: o, size: shown), display: true)
+            content.frame = host.bounds
+            content.setBoundsSize(size)
+            updateHandleCorners(host)
+            live.invalidateShadow()
+            isConfiguring = false
+            return
+        }
 
         let panel = FloatingPanel(contentRect: content.frame,
                                   styleMask: [.borderless, .nonactivatingPanel],
@@ -705,8 +733,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private func addResizeHandles(to host: NSView) {
         let w = host.bounds.width
         let hgt = host.bounds.height
-        let t: CGFloat = 10    // thickness of the edge strips
-        let c: CGFloat = 24    // size of the corner squares
+        let t: CGFloat = 7     // thickness of the edge strips (right on the border)
+        let c: CGFloat = 20    // size of the corner squares
         let specs: [(Int, Int, NSRect, NSView.AutoresizingMask)] = [
             (-1, 0, NSRect(x: 0, y: c, width: t, height: hgt - 2 * c), [.height, .maxXMargin]),
             (1, 0, NSRect(x: w - t, y: c, width: t, height: hgt - 2 * c), [.height, .minXMargin]),
@@ -739,33 +767,34 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     private func endResize() {
-        guard let s = sideDragScale, let panel = panel else { return }
         sideDragScale = nil
-        guard sideMoved, s > 0 else { return }
         sideMoved = false
-        if sideAxisH { Settings.popupWidth = Double(panel.frame.width / s) }
-        if sideAxisV { Settings.popupMaxHeight = Double(panel.frame.height / s) }
-        DispatchQueue.main.async { [weak self] in self?.relayout() }
     }
 
-    /// Lays the popup out again (new width / height limit) at the place where it is.
-    private func relayout() {
-        guard let panel = panel else { return }
+    /// Dragging an edge: the content is laid out again at once for the new width / height limit.
+    private func resizeSide(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+        guard let panel = panel, let s = sideDragScale, s > 0 else { return }
+        let vis = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        if h != 0 {
+            let w = min(max(start.width + CGFloat(h) * dx, 200 * s), vis.width - 8)
+            Settings.popupWidth = Double(w / s)
+        }
+        if v != 0 {
+            let hh = min(max(start.height + CGFloat(v) * dy, 120 * s), vis.height - 8)
+            Settings.popupMaxHeight = Double(hh / s)
+        }
+        sideMoved = true
         display(sections: sections, controls: lastLayout.controls, original: originalText,
                 originalSpeech: originalSpeechLang, near: lastLayout.point, wordMode: lastLayout.wordMode,
-                keepFrame: panel.frame, forceKeep: true)
-    }
-
-    private func resizeSide(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
-        guard let panel = panel, let s = sideDragScale else { return }
-        let vis = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var newW = start.width, newH = start.height
-        if h != 0 { newW = min(max(start.width + CGFloat(h) * dx, 200 * s), vis.width - 8) }
-        if v != 0 { newH = min(max(start.height + CGFloat(v) * dy, 120 * s), vis.height - 8) }
-        let x = (h == -1) ? start.maxX - newW : start.minX
-        let y = (v == 1) ? start.minY : start.maxY - newH
-        sideMoved = true
-        panel.setFrame(NSRect(x: x, y: y, width: newW, height: newH), display: true)
+                keepFrame: panel.frame, forceKeep: true, inPlace: true)
+        // The side opposite to the dragged one stays where it was.
+        let f = panel.frame
+        var o = f.origin
+        if h == -1 { o.x = start.maxX - f.width } else if h == 1 { o.x = start.minX }
+        if v == 1 { o.y = start.minY } else if v == -1 { o.y = start.maxY - f.height }
+        isConfiguring = true
+        panel.setFrameOrigin(o)
+        isConfiguring = false
     }
 
     /// Resizes the popup while keeping its proportions; the opposite side stays where it is.
@@ -817,12 +846,6 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     func windowDidResize(_ notification: Notification) {
         guard let host = panel?.contentView, let content = scaledContent, baseSize.width > 0 else { return }
         content.frame = host.bounds
-        if let s = sideDragScale {
-            // Dragging an edge: show the content at its normal scale until the layout is redone on mouse-up.
-            content.setBoundsSize(NSSize(width: host.bounds.width / s, height: host.bounds.height / s))
-            panel?.invalidateShadow()
-            return
-        }
         content.setBoundsSize(baseSize)
         updateHandleCorners(host)
         panel?.invalidateCursorRects(for: content)
