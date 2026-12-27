@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Cmd+C twice = the clipboard changes twice within a short time.
         // Watching the clipboard needs no Accessibility / Input Monitoring permission.
         // Common run-loop modes: the check keeps running while a menu is open.
-        let t = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
             self?.tick()
         }
         RunLoop.main.add(t, forMode: .common)
@@ -116,15 +116,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func tick() {
         let c = pasteboard.changeCount
         guard c != lastChangeCount else { return }
+        let jump = c - lastChangeCount
         lastChangeCount = c
         guard Settings.doubleCopyEnabled else { lastCopyTime = nil; return }
         let now = Date()
-        if let t = lastCopyTime, now.timeIntervalSince(t) < Settings.copyWindow {
-            lastCopyTime = nil
-            translateClipboard()
-        } else {
+        // Some apps (Acrobat, browsers, Office) write the clipboard twice for ONE Cmd+C.
+        // Two changes at once, or less than 0.12 s apart, are therefore one copy, not two.
+        if jump > 1 {
             lastCopyTime = now
+            return
         }
+        if let t = lastCopyTime {
+            let gap = now.timeIntervalSince(t)
+            if gap < 0.12 { return }
+            if gap < Settings.copyWindow {
+                lastCopyTime = nil
+                translateClipboard()
+                return
+            }
+        }
+        lastCopyTime = now
     }
 
     // MARK: Custom shortcut
