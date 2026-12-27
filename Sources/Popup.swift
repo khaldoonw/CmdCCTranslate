@@ -25,6 +25,7 @@ struct PopupSection {
     var controls: Bool = true    // Copy / Hear buttons
     var compact: Bool = false    // slightly smaller text (used for explanations)
     var note: String = ""        // secondary text under the translation (alternatives)
+    var isSecond: Bool = false   // the translation from the second engine (gets an engine menu)
 }
 
 // Lets this app choose the mouse cursor even while another app (e.g. Acrobat) is in front.
@@ -136,6 +137,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     var onExplain: ((ExplainKind) -> Void)?
     /// Called when the user picks another source language in the popup ("auto" or a language code).
     var onSourceChange: ((String) -> Void)?
+    /// Called when the user picks another engine for the second translation in the popup.
+    var onSecondEngineChange: ((Engine) -> Void)?
     /// Called when the user types a text in the popup and presses Return.
     var onSubmitText: ((String) -> Void)?
     var isShowing: Bool { panel != nil }
@@ -255,6 +258,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         var textH: CGFloat
         var header: NSView?
         var popup: NSPopUpButton?
+        var enginePopup: NSPopUpButton?
         var copy: NSButton?
         var speak: NSButton?
         var note: NSView? = nil
@@ -371,6 +375,18 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 part.popup = pb
             }
 
+            if controls && sec.isSecond {
+                let ep = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 86 * scale, height: round(22 * scale)), pullsDown: false)
+                ep.addItems(withTitles: Engine.allCases.map { $0.title.components(separatedBy: " (").first ?? $0.title })
+                ep.selectItem(at: Engine.allCases.firstIndex(of: Settings.secondEngine) ?? 1)
+                ep.controlSize = controlSize
+                ep.font = smallFont
+                ep.toolTip = "Engine of the second translation"
+                ep.target = self
+                ep.action = #selector(secondEngineChanged(_:))
+                part.enginePopup = ep
+            }
+
             if controls && sec.controls {
                 let c = makeButton("Copy", #selector(copyTapped(_:)), symbol: "doc.on.doc")
                 c.tag = i
@@ -385,7 +401,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             parts.append(part)
         }
 
-        // Bottom row: hear the original, explain grammar, word details (single words only).
+        // Bottom row: source language menu, hear the original, optional second voice.
         var bottomButtons: [NSButton] = []
         if controls && !original.isEmpty {
             let o = makeButton(originalIdle, #selector(speakOriginalTapped), symbol: "speaker.wave.2")
@@ -417,12 +433,17 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                     || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
                 originalButton2 = o2
                 bottomButtons.append(o2)
+                let vp = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 84 * scale, height: round(22 * scale)), pullsDown: false)
+                vp.addItems(withTitles: PopupController.voiceChoices.map { $0.0 })
+                vp.selectItem(at: PopupController.voiceChoices.firstIndex(where: { $0.1 == Settings.secondTTSEngine }) ?? 1)
+                vp.controlSize = controlSize
+                vp.font = smallFont
+                vp.toolTip = "Voice used by the second button"
+                vp.target = self
+                vp.action = #selector(secondVoiceChanged(_:))
+                bottomButtons.append(vp)
             }
 
-            bottomButtons.append(makeButton("Explain grammar", #selector(explainGrammarTapped), symbol: "text.book.closed"))
-            if wordMode {
-                bottomButtons.append(makeButton("Word details", #selector(wordDetailsTapped), symbol: "magnifyingglass"))
-            }
         }
 
         let btnH = max(22, parts.first?.copy?.frame.height ?? 0,
@@ -465,7 +486,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         for (idx, p) in parts.enumerated() {
             let buttonsW = (p.copy?.frame.width ?? 0) + (p.speak != nil ? 6 + (p.speak?.frame.width ?? 0) : 0)
             let topW = (p.header?.frame.width ?? 0) + (p.popup.map { $0.frame.width + 8 } ?? 0)
-                + (idx == 0 ? closeW : 0)
+                + (p.enginePopup.map { $0.frame.width + 8 } ?? 0) + (idx == 0 ? closeW : 0)
             innerW = max(innerW, p.textW, buttonsW, topW)
             minInner = max(minInner, buttonsW, topW)
         }
@@ -568,17 +589,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 cursor += p.textH
             }
 
-            if p.header != nil || p.popup != nil || i == 0 {
-                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0)
+            if p.header != nil || p.popup != nil || p.enginePopup != nil || i == 0 {
+                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0, p.enginePopup?.frame.height ?? 0)
                 let base = cursor + 6
                 if let h = p.header {
                     h.frame.origin = NSPoint(x: pad + (i == 0 ? closeW : 0), y: base + (rowH - h.frame.height) / 2)
                     content.addSubview(h)
                 }
-                let rightEdge = pad + innerW
+                var rightEdge = pad + innerW
                 if let pb = p.popup {
                     pb.frame.origin = NSPoint(x: rightEdge - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
                     content.addSubview(pb)
+                    rightEdge -= pb.frame.width + 8
+                }
+                if let ep = p.enginePopup {
+                    ep.frame.origin = NSPoint(x: rightEdge - ep.frame.width, y: base + (rowH - ep.frame.height) / 2)
+                    content.addSubview(ep)
                 }
                 cursor += 6 + rowH
             }
@@ -925,6 +951,25 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     @objc private func speakOriginal2Tapped() {
         toggleSpeech(text: originalText, lang: originalSpeechLang, button: originalButton2,
                      engine: Settings.secondTTSEngine)
+    }
+
+    static let voiceChoices: [(String, TTSEngine)] = [("macOS", .system), ("Google", .google), ("OpenAI", .openai)]
+
+    @objc private func secondVoiceChanged(_ sender: NSPopUpButton) {
+        let i = sender.indexOfSelectedItem
+        guard i >= 0, i < PopupController.voiceChoices.count else { return }
+        stopAllSpeech()
+        Settings.secondTTSEngine = PopupController.voiceChoices[i].1
+        originalButton2?.isEnabled = Settings.secondTTSEngine != .system
+            || (originalSpeechLang.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
+    }
+
+    @objc private func secondEngineChanged(_ sender: NSPopUpButton) {
+        let i = sender.indexOfSelectedItem
+        let all = Engine.allCases
+        guard i >= 0, i < all.count else { return }
+        let e = all[i]
+        DispatchQueue.main.async { [weak self] in self?.onSecondEngineChange?(e) }
     }
 
     @objc private func sourceChanged(_ sender: NSPopUpButton) {
