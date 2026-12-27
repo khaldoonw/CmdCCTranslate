@@ -84,9 +84,16 @@ enum Translator {
         if wantsAlternatives {
             r.alternatives = Alternatives.text(for: input, target: r.targetCode, excluding: r.text)
         }
-        if withAlternatives, Settings.germanNounInfo, isGerman(r, input: input), isSingleWord(input),
-           let info = await (nounTask?.value ?? GermanNoun.info(for: input)) {
-            r.alternatives = r.alternatives.isEmpty ? info : info + "\n" + r.alternatives
+        if withAlternatives, Settings.germanNounInfo, isGerman(r, input: input), isSingleWord(input) {
+            let found: String?
+            if let t = nounTask {
+                found = await t.value
+            } else {
+                found = await GermanNoun.info(for: input)
+            }
+            if let info = found {
+                r.alternatives = r.alternatives.isEmpty ? info : info + "\n" + r.alternatives
+            }
         }
         TranslationCache.set(key, r, source: input)
         return r
