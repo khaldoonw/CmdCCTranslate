@@ -1,15 +1,15 @@
 #!/bin/bash
-# Builds CmdCCTranslate.app (menu bar app, no Dock icon) from the Swift package.
+# Builds InsTran.app (menu bar app, no Dock icon) from the Swift package.
 set -e
 cd "$(dirname "$0")"
 
-APP="CmdCCTranslate.app"
+APP="InsTran.app"
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/CmdCCTranslate" "$APP/Contents/MacOS/CmdCCTranslate"
+cp "$BIN/CmdCCTranslate" "$APP/Contents/MacOS/InsTran"
 
 # App icon (best effort: the build continues without it if this step fails)
 ICONSET="$(mktemp -d)/AppIcon.iconset"
@@ -25,10 +25,10 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>CmdCCTranslate</string>
-    <key>CFBundleDisplayName</key><string>CmdCC Translate</string>
+    <key>CFBundleName</key><string>InsTran</string>
+    <key>CFBundleDisplayName</key><string>InsTran</string>
     <key>CFBundleIdentifier</key><string>com.local.cmdcctranslate</string>
-    <key>CFBundleExecutable</key><string>CmdCCTranslate</string>
+    <key>CFBundleExecutable</key><string>InsTran</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>2</string>
