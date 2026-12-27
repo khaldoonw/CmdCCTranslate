@@ -50,13 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenu()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let img = (NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Translate")
-            ?? NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "Translate")) {
-            img.isTemplate = true
-            statusItem.button?.image = img
-        } else {
-            statusItem.button?.title = "A\u{3042}"
-        }
+        statusItem.button?.image = MenuBarIcon.make()
         rebuildMenu()
 
         popup.onCopied = { [weak self] in self?.resetDetection() }
