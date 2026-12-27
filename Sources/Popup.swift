@@ -117,6 +117,16 @@ final class PopupTextView: NSTextView {
     override func cursorUpdate(with event: NSEvent) { NSCursor.iBeam.set() }
 }
 
+/// The typing box in the popup (text cursor over it, arrow elsewhere).
+final class PopupField: NSTextField {
+    private var cursorArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        cursorArea = makeCursorArea(self, replacing: cursorArea)
+    }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.iBeam.set() }
+}
+
 final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, NSWindowDelegate {
     /// Called after a Copy button wrote to the clipboard (so the app doesn't treat it as a user copy).
     var onCopied: (() -> Void)?
@@ -124,6 +134,10 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     var onLanguageChange: ((Int, String) -> Void)?
     /// Called when the user asks for a grammar explanation or word details.
     var onExplain: ((ExplainKind) -> Void)?
+    /// Called when the user picks another source language in the popup ("auto" or a language code).
+    var onSourceChange: ((String) -> Void)?
+    /// Called when the user types a text in the popup and presses Return.
+    var onSubmitText: ((String) -> Void)?
     var isShowing: Bool { panel != nil }
 
     private var panel: NSPanel?
@@ -138,12 +152,16 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private let synth = AVSpeechSynthesizer()
     private var speakButtons: [NSButton] = []
     private var originalButton: NSButton?
+    private var originalButton2: NSButton?
+    private var inputField: NSTextField?
+    private var pendingFocus = false       // after typing a text: put the cursor back in the box
     private var player: AVAudioPlayer?
     private var speechTask: Task<Void, Never>?
     private var audioCache: [String: Data] = [:]
 
     private let speakIdle = "Hear"
     private let originalIdle = "Hear original"
+    private let original2Idle = "Hear · voice 2"
 
     override init() {
         super.init()
@@ -163,6 +181,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     /// Simple message (errors etc.), without buttons.
     func show(header: String?, text: String, speech: String?, near point: NSPoint) {
+        pendingFocus = false
         display(sections: [PopupSection(header: header ?? "", text: text, speech: speech, targetCode: "")],
                 controls: false, original: "", originalSpeech: nil, near: point)
     }
@@ -183,6 +202,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         scaledContent = nil
         speakButtons = []
         originalButton = nil
+        originalButton2 = nil
+        inputField = nil
         if let g = globalMonitor {
             NSEvent.removeMonitor(g)
             globalMonitor = nil
@@ -348,7 +369,32 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             o.isEnabled = Settings.ttsEngine != .system
                 || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
             originalButton = o
+
+            if Settings.popupSourceSwitch {
+                let sp = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 170 * scale, height: round(22 * scale)), pullsDown: false)
+                sp.addItem(withTitle: "From: Auto-detect")
+                sp.addItems(withTitles: Languages.all.map { "From: " + $0.name })
+                sp.controlSize = controlSize
+                sp.font = smallFont
+                let cur = Settings.sourceLang
+                if cur == "auto" {
+                    sp.selectItem(at: 0)
+                } else if let idx = Languages.all.firstIndex(where: { $0.code == Languages.baseCode(cur) || $0.code == cur }) {
+                    sp.selectItem(at: idx + 1)
+                }
+                sp.target = self
+                sp.action = #selector(sourceChanged(_:))
+                bottomButtons.append(sp)
+            }
+
             bottomButtons.append(o)
+            if Settings.popupSecondVoice {
+                let o2 = makeButton(original2Idle, #selector(speakOriginal2Tapped), symbol: "speaker.wave.3")
+                o2.isEnabled = Settings.secondTTSEngine != .system
+                    || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
+                originalButton2 = o2
+                bottomButtons.append(o2)
+            }
 
             bottomButtons.append(makeButton("Explain grammar", #selector(explainGrammarTapped), symbol: "text.book.closed"))
             if wordMode {
@@ -356,7 +402,24 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
         }
 
-        let btnH = max(22, parts.first?.copy?.frame.height ?? 0, bottomButtons.first?.frame.height ?? 0)
+        let btnH = max(22, parts.first?.copy?.frame.height ?? 0,
+                       bottomButtons.map { $0.frame.height }.max() ?? 0)
+
+        // Optional typing box at the top of the popup.
+        var field: NSTextField? = nil
+        if controls && Settings.popupInput {
+            let f = PopupField(frame: NSRect(x: 0, y: 0, width: 240 * scale, height: round(24 * scale)))
+            f.placeholderString = "Type a word or text, then press Return"
+            f.font = NSFont.systemFont(ofSize: max(12, fontSize * 0.8))
+            f.bezelStyle = .roundedBezel
+            f.controlSize = controlSize
+            f.focusRingType = .none
+            f.usesSingleLineMode = true
+            f.cell?.isScrollable = true
+            f.target = self
+            f.action = #selector(inputSubmitted(_:))
+            field = f
+        }
 
         // Close button (top-right). The popup stays until it is closed or replaced by a new translation.
         let closeBtn = ArrowButton(frame: NSRect(x: 0, y: 0, width: round(20 * scale), height: round(20 * scale)))
@@ -384,6 +447,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let bottomW = bottomButtons.reduce(CGFloat(0)) { $0 + $1.frame.width }
             + CGFloat(max(bottomButtons.count - 1, 0)) * 6
         innerW = max(innerW, bottomW)
+        if field != nil { innerW = max(innerW, 240 * scale) }
 
         // 3) Place everything, bottom-up (AppKit origin is bottom-left).
         let content = NSVisualEffectView(frame: .zero)
@@ -478,6 +542,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
         }
 
+        if let f = field {
+            f.frame = NSRect(x: pad, y: cursor + 4, width: innerW, height: f.frame.height)
+            content.addSubview(f)
+            cursor += f.frame.height + 12
+            inputField = f
+        }
+
         let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
         content.frame = NSRect(origin: .zero, size: size)
 
@@ -560,6 +631,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
         self.panel = panel
         isConfiguring = false
+        if pendingFocus, let f = inputField {
+            pendingFocus = false
+            panel.makeKey()
+            panel.makeFirstResponder(f)
+        }
 
         // The popup stays open when you click elsewhere. It closes with its x button, with Esc after a click on it,
         // and with Esc in any app if the Accessibility permission is allowed (macOS only lets apps see keys then).
@@ -709,6 +785,24 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         toggleSpeech(text: originalText, lang: originalSpeechLang, button: originalButton)
     }
 
+    @objc private func speakOriginal2Tapped() {
+        toggleSpeech(text: originalText, lang: originalSpeechLang, button: originalButton2,
+                     engine: Settings.secondTTSEngine)
+    }
+
+    @objc private func sourceChanged(_ sender: NSPopUpButton) {
+        let idx = sender.indexOfSelectedItem
+        let code = idx <= 0 || idx - 1 >= Languages.all.count ? "auto" : Languages.all[idx - 1].code
+        DispatchQueue.main.async { [weak self] in self?.onSourceChange?(code) }
+    }
+
+    @objc private func inputSubmitted(_ sender: NSTextField) {
+        let t = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        pendingFocus = true
+        DispatchQueue.main.async { [weak self] in self?.onSubmitText?(t) }
+    }
+
     private var isSpeechActive: Bool {
         synth.isSpeaking || (player?.isPlaying ?? false) || speechTask != nil
     }
@@ -721,12 +815,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         speechTask = nil
     }
 
-    private func speakWithCloud(text: String, lang: String?, button: NSButton?) {
+    private func speakWithCloud(text: String, lang: String?, button: NSButton?, engine: TTSEngine) {
         button?.title = "Loading…"
         speechTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
             do {
-                let engine = Settings.ttsEngine
                 let code = lang.map { Languages.baseCode($0) } ?? ""
                 let cacheKey: String
                 switch engine {
@@ -776,15 +869,15 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
     }
 
-    private func toggleSpeech(text: String, lang: String?, button: NSButton?) {
+    private func toggleSpeech(text: String, lang: String?, button: NSButton?, engine: TTSEngine = Settings.ttsEngine) {
         if isSpeechActive {
             stopAllSpeech()
             resetSpeechTitles()
             return
         }
         guard !text.isEmpty else { return }
-        if Settings.ttsEngine != .system {
-            speakWithCloud(text: text, lang: lang, button: button)
+        if engine != .system {
+            speakWithCloud(text: text, lang: lang, button: button, engine: engine)
             return
         }
         let u = AVSpeechUtterance(string: text)
@@ -804,6 +897,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private func resetSpeechTitles() {
         for b in speakButtons { b.title = speakIdle }
         originalButton?.title = originalIdle
+        originalButton2?.title = original2Idle
     }
 
     // MARK: AVSpeechSynthesizerDelegate
