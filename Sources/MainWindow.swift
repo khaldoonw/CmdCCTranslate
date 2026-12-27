@@ -31,7 +31,7 @@ final class MainWindowController: NSWindowController {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
-        win.title = "CmdCC Translate"
+        win.title = "InsTran"
         win.isReleasedWhenClosed = false
         win.minSize = NSSize(width: 640, height: 480)
         super.init(window: win)
