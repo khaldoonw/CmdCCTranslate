@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastExtra: PopupSection?
     private var lastSecond: PopupSection?    // optional second translation from another engine
     private var secondToken = 0
+    private var secondTarget: String?        // language chosen for the second translation inside the popup
     /// Increases whenever a new translation / explanation starts, so late answers of older requests are ignored.
     private var generation = 0
     private var askedAccessibility = false
@@ -217,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastResults = []
         lastExtra = nil
         lastSecond = nil
+        secondTarget = nil
         secondToken += 1
         if fresh { popup.resetPosition() }
         popup.showLoading(near: point)
@@ -277,9 +279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             let section: PopupSection
             do {
-                let r = try await Translator.translateWith(eng, text, target: first.targetCode)
-                section = PopupSection(header: "\(name) · \(r.targetName)", text: r.text,
-                                       speech: Languages.speech(for: r.targetCode), targetCode: "")
+                let r = try await Translator.translateWith(eng, text, target: self.secondTarget ?? first.targetCode)
+                section = PopupSection(header: name, text: r.text,
+                                       speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode)
             } catch {
                 section = PopupSection(header: name, text: error.localizedDescription, speech: nil,
                                        targetCode: "", controls: false, compact: true)
@@ -337,8 +339,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let text = lastOriginal
         let point = lastPoint
         let current = lastResults
+        // The language menu of the second-engine translation: only that block is translated again.
+        if index == current.count, lastSecond != nil, !text.isEmpty, !current.isEmpty {
+            secondTarget = code
+            loadSecond(text: text, results: current)
+            return
+        }
         guard !text.isEmpty, index >= 0, index < current.count else { return }
-        if index == 0 { lastSecond = nil; secondToken += 1 }
+        if index == 0 { lastSecond = nil; secondTarget = nil; secondToken += 1 }
         generation += 1
         let gen = generation
         popup.showLoading(near: point)
@@ -487,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Keep above other windows", checked: Settings.popupOnTop) { Settings.popupOnTop.toggle() },
             item("Focus when the mouse is over it", checked: Settings.popupFocusOnHover) { Settings.popupFocusOnHover.toggle() },
             .separator(),
-            item("Reset popup size") { Settings.popupScale = 1 }
+            item("Reset popup size") { Settings.popupScale = 1; Settings.popupWidth = 0; Settings.popupMaxHeight = 0 }
         ]))
 
         // Text size of the popup
