@@ -8,11 +8,25 @@ on:
 permissions:
   contents: write
 
+# Each file you commit starts a build. This cancels the older, unfinished ones
+# so only the newest commit is built.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache build files
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
 
       - name: Build app
         run: bash build-app.sh
@@ -20,19 +34,19 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
 
       - name: Zip app
-        run: ditto -c -k --keepParent CmdCCTranslate.app CmdCCTranslate.zip
+        run: ditto -c -k --keepParent InsTran.app InsTran.zip
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CmdCCTranslate
-          path: CmdCCTranslate.zip
+          name: InsTran
+          path: InsTran.zip
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "build-${{ github.run_number }}" CmdCCTranslate.zip \
+          gh release create "build-${{ github.run_number }}" InsTran.zip \
             --title "Build ${{ github.run_number }}" \
-            --notes "Unzip, move CmdCCTranslate to Applications, then open it (first time: System Settings > Privacy & Security > Open Anyway)." \
+            --notes "Unzip, move InsTran to Applications, then open it (first time: System Settings > Privacy & Security > Open Anyway)." \
             --latest
