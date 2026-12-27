@@ -48,9 +48,9 @@ func png(size: Int) -> Data {
     NSGradient(colors: [violet, blue, cyan], atLocations: [0, 0.5, 1], colorSpace: .deviceRGB)!
         .draw(in: bg, angle: -50)
 
-    // One big white speech bubble with "A" and a Japanese/Chinese-style letter next to it.
-    let bubbleRect = NSRect(x: s * 0.21, y: s * 0.38, width: s * 0.58, height: s * 0.38)
-    let bub = bubble(bubbleRect, tailX: s * 0.31, tailDown: s * 0.12, tailW: s * 0.12, left: true, radius: s * 0.12)
+    // One large, centered white speech bubble: "A" (green) and a Japanese letter (orange) side by side.
+    let bubbleRect = NSRect(x: s * 0.155, y: s * 0.33, width: s * 0.69, height: s * 0.45)
+    let bub = bubble(bubbleRect, tailX: s * 0.33, tailDown: s * 0.135, tailW: s * 0.15, left: true, radius: s * 0.155)
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
     shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
@@ -60,7 +60,13 @@ func png(size: Int) -> Data {
     NSColor.white.setFill()
     bub.fill()
     NSGraphicsContext.restoreGraphicsState()
-    drawGlyph("A\u{3042}", in: bubbleRect, size: s * 0.25, color: NSColor(calibratedRed: 0.03, green: 0.51, blue: 0.47, alpha: 1))
+    let green = NSColor(calibratedRed: 0.03, green: 0.51, blue: 0.47, alpha: 1)
+    let orange = NSColor(calibratedRed: 0.94, green: 0.55, blue: 0.16, alpha: 1)
+    let gw = s * 0.30
+    drawGlyph("A", in: NSRect(x: s * 0.3575 - gw / 2, y: bubbleRect.minY, width: gw, height: bubbleRect.height),
+              size: s * 0.295, color: green)
+    drawGlyph("\u{3042}", in: NSRect(x: s * 0.6425 - gw / 2, y: bubbleRect.minY, width: gw, height: bubbleRect.height),
+              size: s * 0.28, color: orange)
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
