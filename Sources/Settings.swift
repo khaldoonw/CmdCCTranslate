@@ -224,6 +224,16 @@ enum Settings {
         set { sourceOverride = nil; d.set(newValue, forKey: "sourceLang") }
     }
 
+    /// Width / height limit the user gave the popup with its edges (0 = automatic), in layout units.
+    static var popupWidth: Double {
+        get { d.double(forKey: "popupWidth") }
+        set { d.set(max(newValue, 0), forKey: "popupWidth") }
+    }
+    static var popupMaxHeight: Double {
+        get { d.double(forKey: "popupMaxHeight") }
+        set { d.set(max(newValue, 0), forKey: "popupMaxHeight") }
+    }
+
     // Optional popup extras (all off by default).
     static var popupInput: Bool {
         get { d.bool(forKey: "popupInput") }
