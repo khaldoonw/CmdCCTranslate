@@ -266,7 +266,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                          capOverride: CGFloat? = nil, keepFrame: NSRect? = nil,
                          forcedInner: CGFloat? = nil, forceKeep: Bool = false, inPlace: Bool = false) {
         // Rebuilding the popup (language change, explanation) keeps the place where the user dragged it.
-        let previousFrame = panel?.frame ?? keepFrame
+        let M = PopupController.grab
+        let previousFrame = panel.map { cardRect($0.frame) } ?? keepFrame      // the card (visible part)
         let reuseFrame = (userMoved || forceKeep) && previousFrame != nil
         lastLayout = (controls, wordMode, point)
         // In place: the same window gets new content (used while an edge is dragged, so the drag goes on).
@@ -622,7 +623,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         // Too tall for the screen? Make the long texts scroll instead of shrinking everything.
-        let screenLimitH = (visible.height - 8) / CGFloat(max(Settings.popupScale, 0.6))
+        let screenLimitH = (visible.height - 8 - 2 * M) / CGFloat(max(Settings.popupScale, 0.6))
         let limitH = Settings.popupMaxHeight > 0 ? min(screenLimitH, Settings.popupMaxHeight) : screenLimitH
         let excess = size.height - limitH
         if excess > 1 {
@@ -638,10 +639,10 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
 
         // The popup opens at the size the user last gave it, but never bigger than the screen.
-        let fit = min(1, (visible.height - 8) / size.height, (visible.width - 8) / size.width)
+        let fit = min(1, (visible.height - 8 - 2 * M) / size.height, (visible.width - 8 - 2 * M) / size.width)
         let userScale = min(CGFloat(Settings.popupScale), fit)
         let shown = NSSize(width: size.width * userScale, height: size.height * userScale)
-        content.frame = NSRect(origin: .zero, size: shown)
+        content.frame = NSRect(origin: NSPoint(x: M, y: M), size: shown)
         content.setBoundsSize(size)
 
         if let live = livePanel, let host = live.contentView {
@@ -650,11 +651,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             baseSize = size
             scaledContent = content
             isConfiguring = true
-            var o = NSPoint(x: live.frame.minX, y: live.frame.maxY - shown.height)
+            var o = NSPoint(x: live.frame.minX + M, y: live.frame.maxY - M - shown.height)
             o.x = min(max(o.x, visible.minX + 4), visible.maxX - shown.width - 4)
             o.y = min(max(o.y, visible.minY + 4), visible.maxY - shown.height - 4)
-            live.setFrame(NSRect(origin: o, size: shown), display: true)
-            content.frame = host.bounds
+            live.setFrame(panelRect(NSRect(origin: o, size: shown)), display: true)
+            content.frame = NSRect(origin: NSPoint(x: M, y: M), size: shown)
             content.setBoundsSize(size)
             updateHandleCorners(host)
             live.invalidateShadow()
@@ -662,11 +663,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             return
         }
 
-        let panel = FloatingPanel(contentRect: content.frame,
+        let panelSize = NSSize(width: shown.width + 2 * M, height: shown.height + 2 * M)
+        let panel = FloatingPanel(contentRect: NSRect(origin: .zero, size: panelSize),
                                   styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         // The popup can be resized from its edges and corners; the content is scaled in proportion.
-        let host = ArrowHostView(frame: content.frame)
+        let host = ArrowHostView(frame: NSRect(origin: .zero, size: panelSize))
         host.addSubview(content)
         panel.contentView = host
         panel.delegate = self
@@ -692,7 +694,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
         origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - shown.width - 4)
         origin.y = min(max(origin.y, visible.minY + 4), visible.maxY - shown.height - 4)
-        panel.setFrameOrigin(origin)
+        panel.setFrameOrigin(NSPoint(x: origin.x - M, y: origin.y - M))
         let fresh = previousFrame == nil
         if fresh { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
@@ -725,16 +727,16 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     private func updateHandleCorners(_ host: NSView) {
         guard baseSize.width > 0 else { return }
-        let r = PopupController.cornerRadius * host.bounds.width / baseSize.width
-        for case let h as ResizeHandle in host.subviews { h.cornerRadius = r }
+        let r = PopupController.cornerRadius * (host.bounds.width - 2 * PopupController.grab) / baseSize.width
+        for case let h as ResizeHandle in host.subviews { h.cornerRadius = r; h.inset = PopupController.grab }
     }
 
     /// Invisible grab areas on all edges and corners (resize cursor + proportional resizing).
     private func addResizeHandles(to host: NSView) {
         let w = host.bounds.width
         let hgt = host.bounds.height
-        let t: CGFloat = 7     // thickness of the edge strips (right on the border)
-        let c: CGFloat = 20    // size of the corner squares
+        let t: CGFloat = PopupController.grab + 5     // edge strips: the margin outside plus 5 points inside
+        let c: CGFloat = PopupController.grab + 22    // corner squares
         let specs: [(Int, Int, NSRect, NSView.AutoresizingMask)] = [
             (-1, 0, NSRect(x: 0, y: c, width: t, height: hgt - 2 * c), [.height, .maxXMargin]),
             (1, 0, NSRect(x: w - t, y: c, width: t, height: hgt - 2 * c), [.height, .minXMargin]),
@@ -760,7 +762,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     /// Edges change only one size (the content is laid out again when you let go); corners zoom everything.
     private func beginResize(h: Int, v: Int) {
         guard let panel = panel, baseSize.width > 0, h == 0 || v == 0 else { return }
-        sideDragScale = panel.frame.width / baseSize.width
+        sideDragScale = (panel.frame.width - 2 * PopupController.grab) / baseSize.width
         sideAxisH = h != 0
         sideAxisV = v != 0
         sideMoved = false
@@ -772,37 +774,41 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     /// Dragging an edge: the content is laid out again at once for the new width / height limit.
-    private func resizeSide(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+    private func resizeSide(from startPanel: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
         guard let panel = panel, let s = sideDragScale, s > 0 else { return }
+        let M = PopupController.grab
+        let start = cardRect(startPanel)
         let vis = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         if h != 0 {
-            let w = min(max(start.width + CGFloat(h) * dx, 200 * s), vis.width - 8)
+            let w = min(max(start.width + CGFloat(h) * dx, 200 * s), vis.width - 8 - 2 * M)
             Settings.popupWidth = Double(w / s)
         }
         if v != 0 {
-            let hh = min(max(start.height + CGFloat(v) * dy, 120 * s), vis.height - 8)
+            let hh = min(max(start.height + CGFloat(v) * dy, 120 * s), vis.height - 8 - 2 * M)
             Settings.popupMaxHeight = Double(hh / s)
         }
         sideMoved = true
         display(sections: sections, controls: lastLayout.controls, original: originalText,
                 originalSpeech: originalSpeechLang, near: lastLayout.point, wordMode: lastLayout.wordMode,
-                keepFrame: panel.frame, forceKeep: true, inPlace: true)
+                keepFrame: cardRect(panel.frame), forceKeep: true, inPlace: true)
         // The side opposite to the dragged one stays where it was.
-        let f = panel.frame
+        let f = cardRect(panel.frame)
         var o = f.origin
-        if h == -1 { o.x = start.maxX - f.width } else if h == 1 { o.x = start.minX }
-        if v == 1 { o.y = start.minY } else if v == -1 { o.y = start.maxY - f.height }
+        if h == -1 { o.x = start.maxX - f.width } else { o.x = start.minX }
+        if v == 1 { o.y = start.minY } else { o.y = start.maxY - f.height }
         isConfiguring = true
-        panel.setFrameOrigin(o)
+        panel.setFrameOrigin(NSPoint(x: o.x - M, y: o.y - M))
         isConfiguring = false
     }
 
     /// Resizes the popup while keeping its proportions; the opposite side stays where it is.
-    private func resizePanel(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+    private func resizePanel(from startPanel: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
         if h == 0 || v == 0 {
-            resizeSide(from: start, h: h, v: v, dx: dx, dy: dy)
+            resizeSide(from: startPanel, h: h, v: v, dx: dx, dy: dy)
             return
         }
+        let M = PopupController.grab
+        let start = cardRect(startPanel)
         guard let panel = panel, baseSize.width > 0, start.width > 0, start.height > 0 else { return }
         let dw = CGFloat(h) * dx
         let dh = CGFloat(v) * dy
@@ -817,13 +823,23 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         var newW = min(max(start.width * factor, baseSize.width * 0.6), baseSize.width * 3)
         if let vis = (panel.screen ?? NSScreen.main)?.visibleFrame {
             // Keep the whole popup on the screen.
-            newW = min(newW, vis.width - 8, (vis.height - 8) * start.width / start.height)
+            newW = min(newW, vis.width - 8 - 2 * M, (vis.height - 8 - 2 * M) * start.width / start.height)
         }
         factor = newW / start.width
         let newH = start.height * factor
         let x = (h == -1) ? start.maxX - newW : start.minX
         let y = (v == 1) ? start.minY : start.maxY - newH
-        panel.setFrame(NSRect(x: x, y: y, width: newW, height: newH), display: true)
+        panel.setFrame(panelRect(NSRect(x: x, y: y, width: newW, height: newH)), display: true)
+    }
+
+    /// Invisible margin around the card: the resize handles reach outside the visible border,
+    /// so the border is easy to grab from either side.
+    static let grab: CGFloat = 8
+    private func cardRect(_ panelFrame: NSRect) -> NSRect {
+        panelFrame.insetBy(dx: PopupController.grab, dy: PopupController.grab)
+    }
+    private func panelRect(_ card: NSRect) -> NSRect {
+        card.insetBy(dx: -PopupController.grab, dy: -PopupController.grab)
     }
 
     /// Resizable rounded-rectangle mask for the blurred background.
@@ -845,20 +861,22 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     func windowDidResize(_ notification: Notification) {
         guard let host = panel?.contentView, let content = scaledContent, baseSize.width > 0 else { return }
-        content.frame = host.bounds
+        let M = PopupController.grab
+        content.frame = host.bounds.insetBy(dx: M, dy: M)
         content.setBoundsSize(baseSize)
         updateHandleCorners(host)
         panel?.invalidateCursorRects(for: content)
         panel?.invalidateShadow()
         // Remember the size the user chose, so the next popups open at the same size.
-        if !isConfiguring { Settings.popupScale = Double(host.bounds.width / baseSize.width) }
+        if !isConfiguring { Settings.popupScale = Double((host.bounds.width - 2 * M) / baseSize.width) }
     }
 
     /// Remember where the user dropped the popup (used when "stay where I put it" is on).
     func windowDidMove(_ notification: Notification) {
         guard !isConfiguring, let p = panel else { return }
         userMoved = true
-        Settings.pinnedTopLeft = NSPoint(x: p.frame.minX, y: p.frame.maxY)
+        let M = PopupController.grab
+        Settings.pinnedTopLeft = NSPoint(x: p.frame.minX + M, y: p.frame.maxY - M)
     }
 
     // MARK: Actions
