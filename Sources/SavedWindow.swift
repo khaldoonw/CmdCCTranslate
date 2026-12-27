@@ -249,7 +249,7 @@ final class SavedWindowController: NSObject, NSTableViewDataSource, NSTableViewD
             return
         }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "CmdCC-translations-for-Anki.txt"
+        panel.nameFieldStringValue = "InsTran-translations-for-Anki.txt"
         panel.message = "In Anki: File > Import, choose this file. Front = original, Back = translation."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         func clean(_ t: String) -> String {
