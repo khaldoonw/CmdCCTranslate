@@ -456,7 +456,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         closeBtn.toolTip = "Close (Esc)"
         closeBtn.target = self
         closeBtn.action = #selector(closeTapped)
-        let closeW = closeBtn.frame.width + 8
+        let closeW: CGFloat = 0     // the close button sits in the top-left corner, above the header
 
         // 2) Width of the content.
         var innerW: CGFloat = 160 * scale
@@ -568,7 +568,7 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             }
 
             if p.header != nil || p.popup != nil || i == 0 {
-                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0, i == 0 ? closeBtn.frame.height : 0)
+                let rowH = max(p.header?.frame.height ?? 0, p.popup?.frame.height ?? 0)
                 let base = cursor + 6
                 if let h = p.header {
                     h.frame.origin = NSPoint(x: pad + (i == 0 ? closeW : 0), y: base + (rowH - h.frame.height) / 2)
@@ -578,11 +578,6 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 if let pb = p.popup {
                     pb.frame.origin = NSPoint(x: rightEdge - pb.frame.width, y: base + (rowH - pb.frame.height) / 2)
                     content.addSubview(pb)
-                }
-                if i == 0 {
-                    closeBtn.frame.origin = NSPoint(x: pad,
-                                                    y: base + (rowH - closeBtn.frame.height) / 2)
-                    content.addSubview(closeBtn)
                 }
                 cursor += 6 + rowH
             }
@@ -602,7 +597,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             inputField = f
         }
 
-        let size = NSSize(width: innerW + pad * 2, height: cursor + pad)
+        // Close button: in the top-left corner, above the language label.
+        closeBtn.frame.origin = NSPoint(x: 9, y: cursor + 1)
+        content.addSubview(closeBtn)
+        cursor += closeBtn.frame.height + 1
+
+        let size = NSSize(width: innerW + pad * 2, height: cursor + pad - 8)
         content.frame = NSRect(origin: .zero, size: size)
 
         // Glass card: a hairline border follows the rounded corners (it scales with the popup).
