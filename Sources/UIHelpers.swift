@@ -118,6 +118,8 @@ final class ResizeHandle: NSView {
     }
 
     /// The border lights up while the pointer is on the part that can be dragged.
+    /// Width of the transparent margin around the visible card (the highlight is drawn at the card's border).
+    var inset: CGFloat = 0 { didSet { needsDisplay = true } }
     private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
@@ -147,16 +149,16 @@ final class ResizeHandle: NSView {
         let w: CGFloat = 3
         if v == 0 {
             // Left or right edge: a line along the border.
-            let x = h == -1 ? 1.5 : bounds.maxX - 1.5 - w
+            let x = h == -1 ? inset + 1.5 : bounds.maxX - inset - 1.5 - w
             NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: w, height: bounds.height), xRadius: 1.5, yRadius: 1.5).fill()
         } else if h == 0 {
-            let y = v == -1 ? 1.5 : bounds.maxY - 1.5 - w
+            let y = v == -1 ? inset + 1.5 : bounds.maxY - inset - 1.5 - w
             NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: bounds.width, height: w), xRadius: 1.5, yRadius: 1.5).fill()
         } else {
             // Corner: the rounded corner of the popup.
             let r = max(cornerRadius, 6)
-            let cx = h == -1 ? r : bounds.maxX - r
-            let cy = v == -1 ? r : bounds.maxY - r
+            let cx = h == -1 ? inset + r : bounds.maxX - inset - r
+            let cy = v == -1 ? inset + r : bounds.maxY - inset - r
             let start: CGFloat = (h == -1 ? (v == -1 ? 180 : 90) : (v == -1 ? 270 : 0))
             let arc = NSBezierPath()
             arc.lineWidth = w
@@ -169,6 +171,9 @@ final class ResizeHandle: NSView {
 
     /// A small grip in the bottom-right corner shows that the popup can be resized.
     override func draw(_ dirtyRect: NSRect) {
+        // Almost invisible fill: a fully transparent area of a window would let clicks fall through.
+        NSColor.black.withAlphaComponent(0.01).setFill()
+        bounds.fill()
         if hovering { drawHighlight() }
     }
 }
