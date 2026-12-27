@@ -36,7 +36,7 @@ final class SettingsWindowController: NSWindowController {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 580),
                            styleMask: [.titled, .closable],
                            backing: .buffered, defer: false)
-        win.title = "CmdCC Translate – Settings"
+        win.title = "InsTran – Settings"
         win.isReleasedWhenClosed = false
         super.init(window: win)
         if let content = win.contentView { buildUI(in: content) }
