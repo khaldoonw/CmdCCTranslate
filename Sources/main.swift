@@ -58,6 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.onLanguageChange = { [weak self] index, code in self?.retranslate(index: index, to: code) }
         popup.onExplain = { [weak self] kind in self?.explain(kind) }
         popup.onSourceChange = { [weak self] code in self?.changeSource(code) }
+        popup.onSecondEngineChange = { [weak self] engine in
+            guard let self = self, !self.lastResults.isEmpty else { return }
+            Settings.secondEngine = engine
+            self.loadSecond(text: self.lastOriginal, results: self.lastResults, force: true)
+        }
         popup.onSubmitText = { [weak self] text in
             guard let self = self else { return }
             self.startTranslation(text, near: self.lastPoint, fresh: false)
@@ -82,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "Quit CmdCC Translate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: "Quit InsTran", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem()
@@ -185,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 translateClipboard()
             } else {
                 popup.show(header: "Accessibility permission needed",
-                           text: "To translate selected text, allow CmdCC Translate in System Settings > Privacy & Security > Accessibility. Until then, copy the text first (⌘C) and then press the shortcut.",
+                           text: "To translate selected text, allow InsTran in System Settings > Privacy & Security > Accessibility. Until then, copy the text first (⌘C) and then press the shortcut.",
                            speech: nil, near: point)
             }
         }
@@ -267,25 +272,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Optional: the same text translated by a second engine, added below the main translation.
-    private func loadSecond(text: String, results: [TranslationResult]) {
-        guard Settings.popupSecondEngine, Settings.secondEngine != Settings.engine,
+    private func loadSecond(text: String, results: [TranslationResult], force: Bool = false) {
+        guard force || (Settings.popupSecondEngine && Settings.secondEngine != Settings.engine),
               let first = results.first else { return }
         secondToken += 1
         let token = secondToken
         let eng = Settings.secondEngine
         let name = eng.title.components(separatedBy: " (").first ?? eng.title
-        lastSecond = PopupSection(header: name, text: "…", speech: nil, targetCode: "",
-                                  controls: false, compact: true)
+        lastSecond = PopupSection(header: "2nd translation", text: "…", speech: nil, targetCode: "",
+                                  controls: false, compact: true, isSecond: true)
         present(lastResults, original: text, near: lastPoint)
         Task { @MainActor in
             let section: PopupSection
             do {
                 let r = try await Translator.translateWith(eng, text, target: self.secondTarget ?? first.targetCode)
-                section = PopupSection(header: name, text: r.text,
-                                       speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode)
+                section = PopupSection(header: "2nd translation", text: r.text,
+                                       speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode,
+                                       isSecond: true)
             } catch {
-                section = PopupSection(header: name, text: error.localizedDescription, speech: nil,
-                                       targetCode: "", controls: false, compact: true)
+                section = PopupSection(header: "2nd translation", text: "\(name): " + error.localizedDescription,
+                                       speech: nil, targetCode: "", controls: false, compact: true, isSecond: true)
             }
             guard token == self.secondToken, self.lastOriginal == text, self.popup.isShowing,
                   !self.lastResults.isEmpty else { return }
