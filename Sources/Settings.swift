@@ -217,9 +217,37 @@ enum Settings {
         get { d.string(forKey: "secondLang") ?? "en" }
         set { d.set(newValue, forKey: "secondLang") }
     }
+    /// Source language picked inside the popup for the current text only (not saved).
+    static var sourceOverride: String?
     static var sourceLang: String {
-        get { d.string(forKey: "sourceLang") ?? "auto" }
-        set { d.set(newValue, forKey: "sourceLang") }
+        get { sourceOverride ?? d.string(forKey: "sourceLang") ?? "auto" }
+        set { sourceOverride = nil; d.set(newValue, forKey: "sourceLang") }
+    }
+
+    // Optional popup extras (all off by default).
+    static var popupInput: Bool {
+        get { d.bool(forKey: "popupInput") }
+        set { d.set(newValue, forKey: "popupInput") }
+    }
+    static var popupSourceSwitch: Bool {
+        get { d.bool(forKey: "popupSourceSwitch") }
+        set { d.set(newValue, forKey: "popupSourceSwitch") }
+    }
+    static var popupSecondEngine: Bool {
+        get { d.bool(forKey: "popupSecondEngine") }
+        set { d.set(newValue, forKey: "popupSecondEngine") }
+    }
+    static var secondEngine: Engine {
+        get { Engine(rawValue: d.string(forKey: "secondEngine") ?? "") ?? .deepl }
+        set { d.set(newValue.rawValue, forKey: "secondEngine") }
+    }
+    static var popupSecondVoice: Bool {
+        get { d.bool(forKey: "popupSecondVoice") }
+        set { d.set(newValue, forKey: "popupSecondVoice") }
+    }
+    static var secondTTSEngine: TTSEngine {
+        get { TTSEngine(rawValue: d.string(forKey: "secondTTSEngine") ?? "") ?? .google }
+        set { d.set(newValue.rawValue, forKey: "secondTTSEngine") }
     }
     static var engine: Engine {
         get { Engine(rawValue: d.string(forKey: "engine") ?? "") ?? .google }
