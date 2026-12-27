@@ -122,10 +122,12 @@ final class SettingsWindowController: NSWindowController {
         buildAI(ai)
         let more = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildMore(more)
+        let popupPage = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
+        buildPopupExtras(popupPage)
         let glossary = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 470))
         buildGlossary(glossary)
 
-        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai), ("More", more), ("Glossary", glossary)] {
+        for (title, page) in [("General", general), ("Shortcut", shortcut), ("Voice", voice), ("AI & keys", ai), ("More", more), ("Popup", popupPage), ("Glossary", glossary)] {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             item.view = page
@@ -227,6 +229,53 @@ final class SettingsWindowController: NSWindowController {
         let scroll = UI.textArea(glossaryView, frame: NSRect(x: 16, y: 20, width: 448, height: 280), editable: true)
         glossaryView.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         page.addSubview(scroll)
+    }
+
+    private func buildPopupExtras(_ page: NSView) {
+        let head = NSTextField(wrappingLabelWithString:
+            "Optional extras inside the translation popup. Each one can be switched on or off here.")
+        head.font = NSFont.systemFont(ofSize: 11)
+        head.textColor = NSColor.secondaryLabelColor
+        head.frame = NSRect(x: 16, y: top - 22, width: 448, height: 32)
+        page.addSubview(head)
+
+        let input = checkbox("Typing box: type a word or sentence in the popup",
+                             get: { Settings.popupInput }, set: { Settings.popupInput = $0 })
+        input.frame = NSRect(x: 16, y: top - 60, width: 448, height: 20)
+        page.addSubview(input)
+
+        let src = checkbox("Source language menu in the popup",
+                           get: { Settings.popupSourceSwitch }, set: { Settings.popupSourceSwitch = $0 })
+        src.frame = NSRect(x: 16, y: top - 100, width: 448, height: 20)
+        page.addSubview(src)
+        let srcTip = NSTextField(wrappingLabelWithString: "The choice lasts until you copy new text. Then your normal source language is used again.")
+        srcTip.font = NSFont.systemFont(ofSize: 11)
+        srcTip.textColor = NSColor.secondaryLabelColor
+        srcTip.frame = NSRect(x: 36, y: top - 136, width: 428, height: 30)
+        page.addSubview(srcTip)
+
+        let second = checkbox("Second translation from another engine",
+                              get: { Settings.popupSecondEngine }, set: { Settings.popupSecondEngine = $0 })
+        second.frame = NSRect(x: 16, y: top - 180, width: 448, height: 20)
+        page.addSubview(second)
+        let engines = Engine.allCases
+        row("Second engine", optionPopup(engines.map { $0.title },
+            current: { engines.firstIndex(of: Settings.secondEngine) ?? 1 },
+            set: { if $0 >= 0 && $0 < engines.count { Settings.secondEngine = engines[$0] } }), y: top - 212, in: page)
+        let secTip = NSTextField(wrappingLabelWithString: "The text is sent to this engine too (DeepL, OpenAI and Claude need their key). Not used when it is the same as the main engine.")
+        secTip.font = NSFont.systemFont(ofSize: 11)
+        secTip.textColor = NSColor.secondaryLabelColor
+        secTip.frame = NSRect(x: 36, y: top - 252, width: 428, height: 30)
+        page.addSubview(secTip)
+
+        let voice = checkbox("Second voice button for the original text",
+                             get: { Settings.popupSecondVoice }, set: { Settings.popupSecondVoice = $0 })
+        voice.frame = NSRect(x: 16, y: top - 296, width: 448, height: 20)
+        page.addSubview(voice)
+        let voices: [(String, TTSEngine)] = [("macOS voice", .system), ("Google voice", .google), ("OpenAI voice", .openai)]
+        row("Second voice", optionPopup(voices.map { $0.0 },
+            current: { voices.firstIndex(where: { $0.1 == Settings.secondTTSEngine }) ?? 1 },
+            set: { if $0 >= 0 && $0 < voices.count { Settings.secondTTSEngine = voices[$0].1 } }), y: top - 328, in: page)
     }
 
     private func buildMore(_ page: NSView) {
