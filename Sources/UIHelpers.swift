@@ -113,9 +113,14 @@ final class ResizeHandle: NSView {
         for area in trackingAreas { removeTrackingArea(area) }
         // .activeAlways: the popup never activates the app, so the cursor must change anyway.
         addTrackingArea(NSTrackingArea(rect: .zero,
-                                       options: [.cursorUpdate, .activeAlways, .inVisibleRect],
+                                       options: [.cursorUpdate, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
+
+    /// The border lights up while the pointer is on the part that can be dragged.
+    private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func cursorUpdate(with event: NSEvent) { resizeCursor.set() }
 
@@ -135,8 +140,36 @@ final class ResizeHandle: NSView {
     /// Corner radius of the popup (it grows and shrinks with the popup); the grip stays inside the curve.
     var cornerRadius: CGFloat = 16 { didSet { needsDisplay = true } }
 
+    private func drawHighlight() {
+        let color = NSColor.controlAccentColor.withAlphaComponent(0.85)
+        color.setStroke()
+        color.setFill()
+        let w: CGFloat = 3
+        if v == 0 {
+            // Left or right edge: a line along the border.
+            let x = h == -1 ? 1.5 : bounds.maxX - 1.5 - w
+            NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: w, height: bounds.height), xRadius: 1.5, yRadius: 1.5).fill()
+        } else if h == 0 {
+            let y = v == -1 ? 1.5 : bounds.maxY - 1.5 - w
+            NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: bounds.width, height: w), xRadius: 1.5, yRadius: 1.5).fill()
+        } else {
+            // Corner: the rounded corner of the popup.
+            let r = max(cornerRadius, 6)
+            let cx = h == -1 ? r : bounds.maxX - r
+            let cy = v == -1 ? r : bounds.maxY - r
+            let start: CGFloat = (h == -1 ? (v == -1 ? 180 : 90) : (v == -1 ? 270 : 0))
+            let arc = NSBezierPath()
+            arc.lineWidth = w
+            arc.lineCapStyle = .round
+            arc.appendArc(withCenter: NSPoint(x: cx, y: cy), radius: r - 1.5 - w / 2,
+                          startAngle: start, endAngle: start + 90)
+            arc.stroke()
+        }
+    }
+
     /// A small grip in the bottom-right corner shows that the popup can be resized.
     override func draw(_ dirtyRect: NSRect) {
+        if hovering { drawHighlight() }
         guard h == 1 && v == -1 else { return }
         NSColor.tertiaryLabelColor.setStroke()
         let path = NSBezierPath()
@@ -223,5 +256,42 @@ enum LoginItem {
         alert.informativeText = text
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+}
+
+
+/// Menu bar symbol that matches the app icon: a speech bubble with two letters cut out of it.
+enum MenuBarIcon {
+    static func make() -> NSImage {
+        let size = NSSize(width: 26, height: 19)
+        let img = NSImage(size: size, flipped: false) { _ in
+            let body = NSRect(x: 1, y: 5, width: 24, height: 13)
+            let path = NSBezierPath(roundedRect: body, xRadius: 4.5, yRadius: 4.5)
+            let tail = NSBezierPath()
+            tail.move(to: NSPoint(x: 5, y: 6))
+            tail.line(to: NSPoint(x: 4, y: 1))
+            tail.line(to: NSPoint(x: 10, y: 5.5))
+            tail.close()
+            path.append(tail)
+            NSColor.black.setFill()
+            path.fill()
+            // Letters are punched out so the menu bar color shows through.
+            let ctx = NSGraphicsContext.current
+            ctx?.saveGraphicsState()
+            ctx?.compositingOperation = .destinationOut
+            let para = NSMutableParagraphStyle()
+            para.alignment = .center
+            let text = NSAttributedString(string: "A\u{3042}", attributes: [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .heavy),
+                .foregroundColor: NSColor.black,
+                .paragraphStyle: para
+            ])
+            let th = text.size().height
+            text.draw(in: NSRect(x: body.minX, y: body.midY - th / 2, width: body.width, height: th))
+            ctx?.restoreGraphicsState()
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 }
