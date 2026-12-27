@@ -154,6 +154,11 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private var originalButton: NSButton?
     private var originalButton2: NSButton?
     private var inputField: NSTextField?
+    private var lastLayout: (controls: Bool, wordMode: Bool, point: NSPoint) = (false, false, .zero)
+    private var sideDragScale: CGFloat?    // set while an edge (not a corner) is being dragged
+    private var sideAxisH = false
+    private var sideAxisV = false
+    private var sideMoved = false
     private var pendingFocus = false       // after typing a text: put the cursor back in the box
     private var player: AVAudioPlayer?
     private var speechTask: Task<Void, Never>?
@@ -258,10 +263,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     private func display(sections newSections: [PopupSection], controls: Bool, original: String,
                          originalSpeech: String?, near point: NSPoint, wordMode: Bool = false,
-                         capOverride: CGFloat? = nil, keepFrame: NSRect? = nil) {
+                         capOverride: CGFloat? = nil, keepFrame: NSRect? = nil,
+                         forcedInner: CGFloat? = nil, forceKeep: Bool = false) {
         // Rebuilding the popup (language change, explanation) keeps the place where the user dragged it.
         let previousFrame = panel?.frame ?? keepFrame
-        let reuseFrame = userMoved && previousFrame != nil
+        let reuseFrame = (userMoved || forceKeep) && previousFrame != nil
+        lastLayout = (controls, wordMode, point)
         close()
         sections = newSections
         originalText = original
@@ -272,8 +279,13 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let smallFont = NSFont.systemFont(ofSize: max(11, fontSize * 0.75))
         let controlSize: NSControl.ControlSize = scale > 1.25 ? .regular : .small
         let pad: CGFloat = 20
-        let maxW: CGFloat = 380 * scale
-        let maxTextH: CGFloat = capOverride ?? 340 * scale     // longer texts scroll
+        // Width and height the user gave the popup with its edges (0 = automatic), in layout units.
+        let userInner: CGFloat? = Settings.popupWidth > 0 ? max(Settings.popupWidth - 2 * pad, 120) : nil
+        let wantedInner: CGFloat? = forcedInner ?? userInner
+        let maxW: CGFloat = wantedInner ?? 380 * scale
+        let defaultCap: CGFloat = Settings.popupMaxHeight > 0
+            ? max(340 * scale, Settings.popupMaxHeight) : 340 * scale
+        let maxTextH: CGFloat = capOverride ?? defaultCap     // longer texts scroll
 
         // 1) Build the views of every section.
         var parts: [Parts] = []
@@ -438,16 +450,33 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
         // 2) Width of the content.
         var innerW: CGFloat = 160 * scale
+        var minInner: CGFloat = 160 * scale      // narrowest width where every row of buttons still fits
         for (idx, p) in parts.enumerated() {
             let buttonsW = (p.copy?.frame.width ?? 0) + (p.speak != nil ? 6 + (p.speak?.frame.width ?? 0) : 0)
             let topW = (p.header?.frame.width ?? 0) + (p.popup.map { $0.frame.width + 8 } ?? 0)
                 + (idx == 0 ? closeW : 0)
             innerW = max(innerW, p.textW, buttonsW, topW)
+            minInner = max(minInner, buttonsW, topW)
         }
         let bottomW = bottomButtons.reduce(CGFloat(0)) { $0 + $1.frame.width }
             + CGFloat(max(bottomButtons.count - 1, 0)) * 6
-        innerW = max(innerW, bottomW)
-        if field != nil { innerW = max(innerW, 240 * scale) }
+        let widestBottom = bottomButtons.map { $0.frame.width }.max() ?? 0
+        minInner = max(minInner, widestBottom)
+        if let w = wantedInner {
+            if w < minInner - 0.5 {
+                // Too narrow for the buttons: lay out again at the narrowest width that works.
+                display(sections: newSections, controls: controls, original: original,
+                        originalSpeech: originalSpeech, near: point, wordMode: wordMode,
+                        capOverride: capOverride, keepFrame: previousFrame,
+                        forcedInner: minInner, forceKeep: forceKeep)
+                return
+            }
+            innerW = w
+        } else {
+            // Automatic width: the bottom buttons make one row up to a limit, then wrap.
+            innerW = max(innerW, min(bottomW, max(innerW, 380 * scale)), widestBottom)
+            if field != nil { innerW = max(innerW, 240 * scale) }
+        }
 
         // 3) Place everything, bottom-up (AppKit origin is bottom-left).
         let content = NSVisualEffectView(frame: .zero)
@@ -458,13 +487,27 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
         var cursor = pad
         if !bottomButtons.isEmpty {
-            var x = pad
+            // Buttons flow into as many rows as the width needs.
+            var rows: [[NSButton]] = [[]]
+            var rowW: CGFloat = 0
             for b in bottomButtons {
-                b.frame.origin = NSPoint(x: x, y: cursor)
-                content.addSubview(b)
-                x += b.frame.width + 6
+                if rowW > 0 && rowW + b.frame.width > innerW + 0.5 {
+                    rows.append([])
+                    rowW = 0
+                }
+                rows[rows.count - 1].append(b)
+                rowW += b.frame.width + 6
             }
-            cursor += btnH + 8
+            for row in rows.reversed() {
+                var x = pad
+                for b in row {
+                    b.frame.origin = NSPoint(x: x, y: cursor)
+                    content.addSubview(b)
+                    x += b.frame.width + 6
+                }
+                cursor += btnH + 6
+            }
+            cursor += 2
             let rule = NSBox(frame: NSRect(x: pad, y: cursor, width: innerW, height: 1))
             rule.boxType = .separator
             content.addSubview(rule)
@@ -569,7 +612,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         // Too tall for the screen? Make the long texts scroll instead of shrinking everything.
-        let limitH = (visible.height - 8) / CGFloat(max(Settings.popupScale, 0.6))
+        let screenLimitH = (visible.height - 8) / CGFloat(max(Settings.popupScale, 0.6))
+        let limitH = Settings.popupMaxHeight > 0 ? min(screenLimitH, Settings.popupMaxHeight) : screenLimitH
         let excess = size.height - limitH
         if excess > 1 {
             let current = maxTextH
@@ -577,7 +621,8 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             if newCap < current - 1 && parts.contains(where: { $0.textH > newCap }) {
                 display(sections: newSections, controls: controls, original: original,
                         originalSpeech: originalSpeech, near: point, wordMode: wordMode,
-                        capOverride: newCap, keepFrame: previousFrame)
+                        capOverride: newCap, keepFrame: previousFrame,
+                        forcedInner: forcedInner, forceKeep: forceKeep)
                 return
             }
         }
@@ -675,15 +720,60 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         for (h, v, frame, mask) in specs {
             let handle = ResizeHandle(h: h, v: v, frame: frame)
             handle.autoresizingMask = mask
+            handle.onBegin = { [weak self] h, v in self?.beginResize(h: h, v: v) }
             handle.onDrag = { [weak self] start, h, v, dx, dy in
                 self?.resizePanel(from: start, h: h, v: v, dx: dx, dy: dy)
             }
+            handle.onEnd = { [weak self] in self?.endResize() }
             host.addSubview(handle)
         }
     }
 
+    /// Edges change only one size (the content is laid out again when you let go); corners zoom everything.
+    private func beginResize(h: Int, v: Int) {
+        guard let panel = panel, baseSize.width > 0, h == 0 || v == 0 else { return }
+        sideDragScale = panel.frame.width / baseSize.width
+        sideAxisH = h != 0
+        sideAxisV = v != 0
+        sideMoved = false
+    }
+
+    private func endResize() {
+        guard let s = sideDragScale, let panel = panel else { return }
+        sideDragScale = nil
+        guard sideMoved, s > 0 else { return }
+        sideMoved = false
+        if sideAxisH { Settings.popupWidth = Double(panel.frame.width / s) }
+        if sideAxisV { Settings.popupMaxHeight = Double(panel.frame.height / s) }
+        DispatchQueue.main.async { [weak self] in self?.relayout() }
+    }
+
+    /// Lays the popup out again (new width / height limit) at the place where it is.
+    private func relayout() {
+        guard let panel = panel else { return }
+        display(sections: sections, controls: lastLayout.controls, original: originalText,
+                originalSpeech: originalSpeechLang, near: lastLayout.point, wordMode: lastLayout.wordMode,
+                keepFrame: panel.frame, forceKeep: true)
+    }
+
+    private func resizeSide(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+        guard let panel = panel, let s = sideDragScale else { return }
+        let vis = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var newW = start.width, newH = start.height
+        if h != 0 { newW = min(max(start.width + CGFloat(h) * dx, 200 * s), vis.width - 8) }
+        if v != 0 { newH = min(max(start.height + CGFloat(v) * dy, 120 * s), vis.height - 8) }
+        let x = (h == -1) ? start.maxX - newW : start.minX
+        let y = (v == 1) ? start.minY : start.maxY - newH
+        sideMoved = true
+        panel.setFrame(NSRect(x: x, y: y, width: newW, height: newH), display: true)
+    }
+
     /// Resizes the popup while keeping its proportions; the opposite side stays where it is.
     private func resizePanel(from start: NSRect, h: Int, v: Int, dx: CGFloat, dy: CGFloat) {
+        if h == 0 || v == 0 {
+            resizeSide(from: start, h: h, v: v, dx: dx, dy: dy)
+            return
+        }
         guard let panel = panel, baseSize.width > 0, start.width > 0, start.height > 0 else { return }
         let dw = CGFloat(h) * dx
         let dh = CGFloat(v) * dy
@@ -727,6 +817,12 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     func windowDidResize(_ notification: Notification) {
         guard let host = panel?.contentView, let content = scaledContent, baseSize.width > 0 else { return }
         content.frame = host.bounds
+        if let s = sideDragScale {
+            // Dragging an edge: show the content at its normal scale until the layout is redone on mouse-up.
+            content.setBoundsSize(NSSize(width: host.bounds.width / s, height: host.bounds.height / s))
+            panel?.invalidateShadow()
+            return
+        }
         content.setBoundsSize(baseSize)
         updateHandleCorners(host)
         panel?.invalidateCursorRects(for: content)
