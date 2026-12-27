@@ -206,7 +206,7 @@ enum LoginItem {
         let path = Bundle.main.bundlePath
         if path.contains("AppTranslocation") || path.hasPrefix("/Volumes/") {
             tell("Move the app first",
-                 "CmdCC Translate is running from a temporary location. Drag it into the Applications folder, close it, open it from there, and try again.")
+                 "InsTran is running from a temporary location. Drag it into the Applications folder, close it, open it from there, and try again.")
             return
         }
         let service = SMAppService.mainApp
@@ -214,7 +214,7 @@ enum LoginItem {
             try service.register()
             if service.status == .requiresApproval {
                 tell("One more step",
-                     "macOS needs your approval. Turn on \"CmdCC Translate\" in System Settings > General > Login Items & Extensions.")
+                     "macOS needs your approval. Turn on \"InsTran\" in System Settings > General > Login Items & Extensions.")
                 SMAppService.openSystemSettingsLoginItems()
             }
             return
