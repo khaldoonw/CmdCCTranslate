@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastExtra: PopupSection?
     private var lastSecond: PopupSection?    // optional second translation from another engine
     private var secondToken = 0
-    private var secondTarget: String?        // language chosen for the second translation inside the popup
     /// Increases whenever a new translation / explanation starts, so late answers of older requests are ignored.
     private var generation = 0
     private var askedAccessibility = false
@@ -233,7 +232,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastResults = []
         lastExtra = nil
         lastSecond = nil
-        secondTarget = nil
         secondToken += 1
         if fresh { popup.resetPosition() }
         popup.showLoading(near: point)
@@ -294,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             let section: PopupSection
             do {
-                let r = try await Translator.translateWith(eng, text, target: self.secondTarget ?? first.targetCode)
+                let r = try await Translator.translateWith(eng, text, target: Settings.secondTargetLang.isEmpty ? first.targetCode : Settings.secondTargetLang)
                 section = PopupSection(header: "2nd translation", text: r.text,
                                        speech: Languages.speech(for: r.targetCode), targetCode: r.targetCode,
                                        isSecond: true)
@@ -313,7 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func changeSource(_ code: String) {
         let text = lastOriginal
         guard !text.isEmpty else { return }
-        Settings.sourceOverride = code
+        Settings.sourceLang = code        // saved: it stays your source language
         startTranslation(text, near: lastPoint, fresh: false)
     }
 
@@ -357,12 +355,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let current = lastResults
         // The language menu of the second-engine translation: only that block is translated again.
         if index == current.count, lastSecond != nil, !text.isEmpty, !current.isEmpty {
-            secondTarget = code
+            Settings.secondTargetLang = code     // saved: the second translation keeps this language
             loadSecond(text: text, results: current)
             return
         }
         guard !text.isEmpty, index >= 0, index < current.count else { return }
-        if index == 0 { lastSecond = nil; secondTarget = nil; secondToken += 1 }
+        if index == 0 { lastSecond = nil; secondToken += 1 }
         generation += 1
         let gen = generation
         popup.showLoading(near: point)
