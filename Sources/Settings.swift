@@ -251,6 +251,11 @@ enum Settings {
         get { Engine(rawValue: d.string(forKey: "secondEngine") ?? "") ?? .deepl }
         set { d.set(newValue.rawValue, forKey: "secondEngine") }
     }
+    /// Language of the second translation ("" = same as the main translation).
+    static var secondTargetLang: String {
+        get { d.string(forKey: "secondTargetLang") ?? "" }
+        set { d.set(newValue, forKey: "secondTargetLang") }
+    }
     static var popupSecondVoice: Bool {
         get { d.bool(forKey: "popupSecondVoice") }
         set { d.set(newValue, forKey: "popupSecondVoice") }
