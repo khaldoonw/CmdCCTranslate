@@ -248,7 +248,7 @@ final class SettingsWindowController: NSWindowController {
                            get: { Settings.popupSourceSwitch }, set: { Settings.popupSourceSwitch = $0 })
         src.frame = NSRect(x: 16, y: top - 100, width: 448, height: 20)
         page.addSubview(src)
-        let srcTip = NSTextField(wrappingLabelWithString: "The choice lasts until you copy new text. Then your normal source language is used again.")
+        let srcTip = NSTextField(wrappingLabelWithString: "The language you pick there is saved as your source language.")
         srcTip.font = NSFont.systemFont(ofSize: 11)
         srcTip.textColor = NSColor.secondaryLabelColor
         srcTip.frame = NSRect(x: 36, y: top - 136, width: 428, height: 30)
@@ -262,20 +262,24 @@ final class SettingsWindowController: NSWindowController {
         row("Second engine", optionPopup(engines.map { $0.title },
             current: { engines.firstIndex(of: Settings.secondEngine) ?? 1 },
             set: { if $0 >= 0 && $0 < engines.count { Settings.secondEngine = engines[$0] } }), y: top - 212, in: page)
+        row("Second language", optionPopup(["Same as the main translation"] + Languages.all.map { $0.name },
+            current: { Languages.all.firstIndex(where: { $0.code == Settings.secondTargetLang }).map { $0 + 1 } ?? 0 },
+            set: { Settings.secondTargetLang = ($0 >= 1 && $0 <= Languages.all.count) ? Languages.all[$0 - 1].code : "" }),
+            y: top - 244, in: page)
         let secTip = NSTextField(wrappingLabelWithString: "The text is sent to this engine too (DeepL, OpenAI and Claude need their key). Not used when it is the same as the main engine.")
         secTip.font = NSFont.systemFont(ofSize: 11)
         secTip.textColor = NSColor.secondaryLabelColor
-        secTip.frame = NSRect(x: 36, y: top - 252, width: 428, height: 30)
+        secTip.frame = NSRect(x: 36, y: top - 290, width: 428, height: 30)
         page.addSubview(secTip)
 
         let voice = checkbox("Second voice button for the original text",
                              get: { Settings.popupSecondVoice }, set: { Settings.popupSecondVoice = $0 })
-        voice.frame = NSRect(x: 16, y: top - 296, width: 448, height: 20)
+        voice.frame = NSRect(x: 16, y: top - 334, width: 448, height: 20)
         page.addSubview(voice)
         let voices: [(String, TTSEngine)] = [("macOS voice", .system), ("Google voice", .google), ("OpenAI voice", .openai)]
         row("Second voice", optionPopup(voices.map { $0.0 },
             current: { voices.firstIndex(where: { $0.1 == Settings.secondTTSEngine }) ?? 1 },
-            set: { if $0 >= 0 && $0 < voices.count { Settings.secondTTSEngine = voices[$0].1 } }), y: top - 328, in: page)
+            set: { if $0 >= 0 && $0 < voices.count { Settings.secondTTSEngine = voices[$0].1 } }), y: top - 366, in: page)
     }
 
     private func buildMore(_ page: NSView) {
