@@ -145,8 +145,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyShortcutSettings() {
         HotKeyManager.shared.onPress = { [weak self] in self?.hotkeyPressed() }
         if Settings.hotkeyEnabled {
-            HotKeyManager.shared.register(keyCode: Settings.hotkeyKeyCode,
-                                          modifiers: NSEvent.ModifierFlags(rawValue: Settings.hotkeyModifiers))
+            let ok = HotKeyManager.shared.register(keyCode: Settings.hotkeyKeyCode,
+                                                   modifiers: NSEvent.ModifierFlags(rawValue: Settings.hotkeyModifiers))
+            if !ok {
+                DispatchQueue.main.async {
+                    let alert = NSAlert()
+                    alert.messageText = "The shortcut could not be registered"
+                    alert.informativeText = "macOS or another app already uses this key combination (or it has no ⌘ ⌥ ⌃ key). Open Settings > Shortcut and choose another one."
+                    alert.runModal()
+                }
+            }
         } else {
             HotKeyManager.shared.unregister()
         }
@@ -170,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let before = pasteboard.changeCount
             postCopyKeystroke()
             var changed = false
-            for _ in 0..<20 {
+            for _ in 0..<40 {      // up to 1 second: some apps (Acrobat) copy slowly
                 try? await Task.sleep(nanoseconds: 25_000_000)
                 if pasteboard.changeCount != before { changed = true; break }
             }
@@ -178,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if changed {
                 translateClipboard()
             } else {
-                popup.show(header: "No text selected", text: "Select some text first, then press the shortcut.",
+                popup.show(header: "Nothing was copied",
+                           text: "Select some text first, then press the shortcut. If text IS selected: open System Settings > Privacy & Security > Accessibility, remove InsTran with the − button, add it again with +, and restart the app.",
                            speech: nil, near: point)
             }
         } else {
