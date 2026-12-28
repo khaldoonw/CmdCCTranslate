@@ -375,18 +375,6 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 part.popup = pb
             }
 
-            if controls && sec.isSecond {
-                let ep = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 86 * scale, height: round(22 * scale)), pullsDown: false)
-                ep.addItems(withTitles: Engine.allCases.map { $0.title.components(separatedBy: " (").first ?? $0.title })
-                ep.selectItem(at: Engine.allCases.firstIndex(of: Settings.secondEngine) ?? 1)
-                ep.controlSize = controlSize
-                ep.font = smallFont
-                ep.toolTip = "Engine of the second translation"
-                ep.target = self
-                ep.action = #selector(secondEngineChanged(_:))
-                part.enginePopup = ep
-            }
-
             if controls && sec.controls {
                 let c = makeButton("Copy", #selector(copyTapped(_:)), symbol: "doc.on.doc")
                 c.tag = i
@@ -433,15 +421,6 @@ final class PopupController: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                     || (originalSpeech.map { AVSpeechSynthesisVoice(language: $0) != nil } ?? false)
                 originalButton2 = o2
                 bottomButtons.append(o2)
-                let vp = ArrowPopUpButton(frame: NSRect(x: 0, y: 0, width: 84 * scale, height: round(22 * scale)), pullsDown: false)
-                vp.addItems(withTitles: PopupController.voiceChoices.map { $0.0 })
-                vp.selectItem(at: PopupController.voiceChoices.firstIndex(where: { $0.1 == Settings.secondTTSEngine }) ?? 1)
-                vp.controlSize = controlSize
-                vp.font = smallFont
-                vp.toolTip = "Voice used by the second button"
-                vp.target = self
-                vp.action = #selector(secondVoiceChanged(_:))
-                bottomButtons.append(vp)
             }
 
         }
