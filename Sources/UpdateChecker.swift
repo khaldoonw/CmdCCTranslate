@@ -2,7 +2,7 @@ import AppKit
 
 /// Looks for a newer build in the GitHub Releases of the project (the build workflow publishes one per build).
 enum UpdateChecker {
-    private static let repo = "khaldoonw/CmdCCTranslate"
+    private static let repo = "khaldoonw/InsTran"
 
     static var currentBuild: Int {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
